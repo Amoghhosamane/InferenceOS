@@ -13,6 +13,7 @@ import {
   fetchConversationDetail,
   createConversation,
   deleteConversation,
+  saveConversationMessage,
   streamChat,
   streamCompare,
 } from "@/lib/api";
@@ -28,6 +29,7 @@ export default function Home() {
   const [models, setModels] = useState<ModelMetadata[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>("mock-gpt-oss");
   const [mockMode, setMockMode] = useState(false);
+  const [allowFallback, setAllowFallback] = useState(false);
 
   // Conversations
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -71,9 +73,16 @@ export default function Home() {
         setModels(modelData.models);
         setMockMode(modelData.mock_mode);
         if (modelData.models.length > 0) {
-          setSelectedModel(modelData.models[0].id);
-          // Set initial compare models: 2 models by default
-          setCompareModels(modelData.models.slice(0, 2).map((m) => m.id));
+          const livePreferred = !modelData.mock_mode
+            ? modelData.models.filter((m) => m.is_available && m.provider !== "mock")
+            : [];
+          const available = livePreferred.length > 0
+            ? livePreferred
+            : modelData.models.filter((m) => m.is_available || modelData.mock_mode);
+          const pool = available.length > 0 ? available : modelData.models;
+          setSelectedModel(pool[0].id);
+          // Set initial compare models: 2 distinct available models by default
+          setCompareModels(pool.slice(0, 2).map((m) => m.id));
         }
 
         const convs = await fetchConversations();
@@ -151,6 +160,14 @@ export default function Home() {
       }
     }
 
+    if (convId) {
+      saveConversationMessage(convId, {
+        role: "user",
+        content: userText,
+        model: selectedModel,
+      }).catch((e) => console.error("Failed to persist user message", e));
+    }
+
     // Initiate SSE stream
     setIsStreaming(true);
     setStreamingContent("");
@@ -159,11 +176,15 @@ export default function Home() {
     const startTime = performance.now();
     let accumulatedText = "";
     let firstTokenTime: number | undefined;
+    let activeProvider = models.find((m) => m.id === selectedModel)?.provider || "";
+    let activeRespModel = selectedModel;
 
     await streamChat(
       selectedModel,
       newMessages,
       (chunk: StreamChunk) => {
+        if (chunk.provider) activeProvider = chunk.provider;
+        if (chunk.model) activeRespModel = chunk.model;
         if (chunk.time_to_first_token_ms && !firstTokenTime) {
           firstTokenTime = chunk.time_to_first_token_ms;
         }
@@ -184,12 +205,22 @@ export default function Home() {
             {
               role: "assistant",
               content: accumulatedText,
-              model: selectedModel,
+              model: activeRespModel,
+              provider: activeProvider,
               latency_ms: totalDuration,
               time_to_first_token_ms: firstTokenTime,
               created_at: Date.now(),
             },
           ]);
+          if (convId) {
+            saveConversationMessage(convId, {
+              role: "assistant",
+              content: accumulatedText,
+              model: activeRespModel,
+              provider: activeProvider,
+              latency_ms: totalDuration,
+            }).catch((e) => console.error("Failed to persist assistant message", e));
+          }
         }
         setStreamingContent("");
       },
@@ -209,7 +240,7 @@ export default function Home() {
         setStreamingContent("");
       },
       controller.signal,
-      false // No silent fallback
+      allowFallback
     );
   };
 
@@ -292,7 +323,8 @@ export default function Home() {
 
           const elapsed = (performance.now() - (startTimes[targetModel] || performance.now())) / 1000;
           const words = updatedText.trim().split(/\s+/).filter(Boolean).length;
-          const tokPerSec = elapsed > 0 ? (words * 1.3) / elapsed : 0;
+          const tokens = chunk.usage?.completion_tokens ?? current.tokens ?? words;
+          const tokPerSec = elapsed > 0 ? tokens / elapsed : 0;
 
           return {
             ...prev,
@@ -300,7 +332,7 @@ export default function Home() {
               content: updatedText,
               latency_ms: performance.now() - (startTimes[targetModel] || performance.now()),
               ttft_ms: chunk.time_to_first_token_ms || current.ttft_ms,
-              tokens: chunk.usage?.completion_tokens || words,
+              tokens,
               tokens_per_sec: tokPerSec > 0 ? tokPerSec : undefined,
               error: current.error,
             }
@@ -415,6 +447,20 @@ export default function Home() {
           </div>
 
           <div className="flex items-center gap-2">
+            {!isCompareMode && (
+              <button
+                type="button"
+                onClick={() => setAllowFallback(!allowFallback)}
+                title="When enabled, failed requests automatically retry on another verified free model with an inline notice"
+                className={`text-xs px-3 py-1.5 rounded-full font-medium transition border ${
+                  allowFallback
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800"
+                    : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-main)]"
+                }`}
+              >
+                {allowFallback ? "Safe Fallback: On" : "Safe Fallback: Off"}
+              </button>
+            )}
             <button
               onClick={() => setIsCompareMode(!isCompareMode)}
               className={`text-xs px-3.5 py-1.5 rounded-full font-medium transition ${

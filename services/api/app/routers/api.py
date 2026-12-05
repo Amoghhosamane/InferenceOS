@@ -169,22 +169,36 @@ async def chat_compare(request: CompareRequest, req: Request):
         queue: asyncio.Queue = asyncio.Queue()
 
         async def stream_single(model_id: str):
+            from app.schemas.chat import StreamDelta, StreamChunk
+            meta = VERIFIED_FREE_MODELS.get(model_id)
+            prov = meta.provider if meta else "unknown"
             try:
+                if await redis_service.is_provider_in_cooldown(prov):
+                    await queue.put(StreamChunk(
+                        id=f"cooldown-{model_id}",
+                        model=model_id,
+                        provider=prov,
+                        delta=StreamDelta(),
+                        error=f"Provider '{prov}' is in rate-limit cooldown (HTTP 429). Please wait before retrying."
+                    ))
+                    return
+
                 async for chunk in router_service.stream_completion(
                     model_id=model_id,
                     messages=request.messages,
                     temperature=request.temperature or 0.7,
                     max_tokens=request.max_tokens or 1024,
                 ):
+                    if chunk.error and "429" in chunk.error:
+                        await redis_service.set_provider_cooldown(chunk.provider, cooldown_seconds=60)
                     await queue.put(chunk)
+            except asyncio.CancelledError:
+                raise
             except Exception as e:
-                # Capture and propagate actual model exceptions rather than silently swallowing
-                from app.schemas.chat import StreamDelta, StreamChunk
-                meta = VERIFIED_FREE_MODELS.get(model_id)
                 await queue.put(StreamChunk(
                     id=f"err-{model_id}",
                     model=model_id,
-                    provider=meta.provider if meta else "unknown",
+                    provider=prov,
                     delta=StreamDelta(),
                     error=f"Model comparison error ({model_id}): {str(e)}"
                 ))
@@ -194,26 +208,38 @@ async def chat_compare(request: CompareRequest, req: Request):
         tasks = [asyncio.create_task(stream_single(m)) for m in request.models]
         completed_streams = 0
 
-        while completed_streams < len(request.models):
-            chunk = await queue.get()
-            if chunk is None:
-                completed_streams += 1
-                continue
-            yield {
-                "event": "compare_chunk",
-                "data": chunk.model_dump_json()
-            }
+        try:
+            while completed_streams < len(request.models):
+                chunk = await queue.get()
+                if chunk is None:
+                    completed_streams += 1
+                    continue
+                yield {
+                    "event": "compare_chunk",
+                    "data": chunk.model_dump_json()
+                }
 
-        yield {
-            "event": "done",
-            "data": "[DONE]"
-        }
+            yield {
+                "event": "done",
+                "data": "[DONE]"
+            }
+        finally:
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     return EventSourceResponse(compare_stream_generator())
 
 @api_router.get("/metrics", response_model=MetricSummary)
 async def get_metrics():
     return metrics_service.get_summary(active_mock_mode=settings.MOCK_MODE)
+
+
+@api_router.get("/routing/recommend")
+async def get_routing_recommendation(intent: str = "balanced"):
+    """Return deterministic heuristic + observed-latency model recommendation."""
+    return await router_service.recommend_models(intent=intent)
 
 # Conversation History Endpoints
 @api_router.get("/conversations")

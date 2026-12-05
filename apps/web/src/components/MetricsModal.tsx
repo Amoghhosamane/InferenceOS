@@ -65,23 +65,35 @@ export function MetricsModal({ isOpen, onClose }: MetricsModalProps) {
         {metrics ? (
           <div className="mt-4 space-y-4">
             {/* Top Cards */}
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]">
-                <div className="text-[11px] text-[var(--text-secondary)]">Total Requests</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">Requests (n={metrics.sample_size})</div>
                 <div className="text-xl font-bold text-[var(--text-primary)] mt-1">
                   {metrics.total_requests}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]">
-                <div className="text-[11px] text-[var(--text-secondary)]">p50 Latency</div>
-                <div className="text-xl font-bold text-blue-600 mt-1">
-                  {metrics.p50_latency_ms}ms
+                <div className="text-[11px] text-[var(--text-secondary)]">p50 Latency / TTFT</div>
+                <div className="text-lg font-bold text-blue-600 mt-1">
+                  {metrics.sample_size > 0 ? `${metrics.p50_latency_ms}ms` : "—"}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  TTFT: {metrics.p50_ttft_ms > 0 ? `${metrics.p50_ttft_ms}ms` : "—"}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]">
                 <div className="text-[11px] text-[var(--text-secondary)]">p95 Latency</div>
                 <div className="text-xl font-bold text-amber-600 mt-1">
-                  {metrics.p95_latency_ms}ms
+                  {metrics.sample_size > 0 ? `${metrics.p95_latency_ms}ms` : "—"}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--bg-main)] border border-[var(--border-subtle)]">
+                <div className="text-[11px] text-[var(--text-secondary)]">Tokens / Fallbacks</div>
+                <div className="text-xl font-bold text-emerald-600 mt-1">
+                  {metrics.total_tokens ?? 0}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  Fallbacks: {metrics.fallbacks_triggered ?? 0}
                 </div>
               </div>
             </div>
@@ -89,21 +101,50 @@ export function MetricsModal({ isOpen, onClose }: MetricsModalProps) {
             {/* Provider Breakdown */}
             <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden text-xs">
               <div className="bg-[var(--bg-main)] px-3 py-2 font-semibold text-[var(--text-primary)] border-b border-[var(--border-subtle)]">
-                Provider Breakdown
+                Provider Breakdown ({metrics.timeframe})
               </div>
               <div className="divide-y divide-[var(--border-subtle)]">
                 {Object.entries(metrics.provider_breakdown).map(([prov, stats]) => (
                   <div key={prov} className="px-3 py-2 flex items-center justify-between">
-                    <span className="capitalize font-medium text-[var(--text-primary)]">{prov}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="capitalize font-medium text-[var(--text-primary)]">{prov}</span>
+                      {stats.circuit_state === "open" && (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">
+                          circuit open
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-4 text-[var(--text-secondary)]">
-                      <span>{stats.requests} requests</span>
-                      <span>{stats.errors} errors</span>
+                      <span>{stats.requests} req</span>
+                      <span>{stats.errors} err</span>
+                      <span>{stats.tokens ?? 0} tok</span>
                       <span className="font-mono">{stats.avg_latency_ms}ms avg</span>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
+
+            {/* Per-Model Breakdown (when samples exist) */}
+            {metrics.model_breakdown && Object.keys(metrics.model_breakdown).length > 0 && (
+              <div className="rounded-xl border border-[var(--border-subtle)] overflow-hidden text-xs max-h-40 overflow-y-auto">
+                <div className="bg-[var(--bg-main)] px-3 py-2 font-semibold text-[var(--text-primary)] border-b border-[var(--border-subtle)]">
+                  Model Breakdown
+                </div>
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  {Object.entries(metrics.model_breakdown).map(([mId, mStats]) => (
+                    <div key={mId} className="px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] truncate text-[var(--text-primary)]">{mId}</span>
+                      <div className="flex items-center gap-3 text-[var(--text-secondary)] shrink-0">
+                        <span>{mStats.requests} req</span>
+                        <span>{mStats.total_tokens} tok</span>
+                        <span className="font-mono">{mStats.p50_latency_ms}ms p50</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="text-[11px] text-[var(--text-secondary)] flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />

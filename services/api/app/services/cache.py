@@ -12,11 +12,15 @@ class CacheRateLimitService:
 
     def __init__(self):
         self._redis_client = None
+        self._redis_retry_after = 0.0
         self._memory_cache = {}
         self._memory_rate_limits = {}
 
     async def get_redis(self):
         if not settings.REDIS_URL or not aioredis:
+            return None
+        now = time.time()
+        if self._redis_client is None and now < self._redis_retry_after:
             return None
         if self._redis_client is None:
             try:
@@ -24,11 +28,13 @@ class CacheRateLimitService:
                     settings.REDIS_URL,
                     encoding="utf-8",
                     decode_responses=True,
-                    socket_timeout=2.0
+                    socket_timeout=0.5,
+                    socket_connect_timeout=0.5,
                 )
                 await self._redis_client.ping()
             except Exception:
                 self._redis_client = None
+                self._redis_retry_after = now + 30.0
         return self._redis_client
 
     async def check_rate_limit(self, client_ip: str, max_requests: int = 60, window_seconds: int = 60) -> bool:

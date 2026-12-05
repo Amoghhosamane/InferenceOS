@@ -188,7 +188,7 @@ export function CompareView({
       </div>
 
       {/* Responsive Response Cards Grid */}
-      <div className={`grid grid-cols-1 md:grid-cols-${selectedModels.length === 3 ? "3" : "2"} gap-4 flex-1`}>
+      <div className={`grid grid-cols-1 ${selectedModels.length === 3 ? "md:grid-cols-3" : "md:grid-cols-2"} gap-4 flex-1`}>
         {selectedModels.map((mId) => {
           const meta = models.find((m) => m.id === mId);
           const res = results[mId] || { content: "" };
@@ -250,7 +250,7 @@ export function CompareView({
               </div>
 
               {/* Card Footer: Metrics (TTFT, Total Latency, Tokens, Tok/s) */}
-              <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)]/60 grid grid-cols-3 gap-2 text-[10px] text-[var(--text-secondary)]">
+              <div className="mt-3 pt-2.5 border-t border-[var(--border-subtle)]/60 grid grid-cols-4 gap-2 text-[10px] text-[var(--text-secondary)]">
                 <div>
                   <span className="block text-slate-400">Latency</span>
                   <span className="font-medium text-[var(--text-primary)]">
@@ -261,6 +261,12 @@ export function CompareView({
                   <span className="block text-slate-400">TTFT</span>
                   <span className="font-medium text-[var(--text-primary)]">
                     {res.ttft_ms ? `${Math.round(res.ttft_ms)}ms` : "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-slate-400">Tokens</span>
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {res.tokens ? res.tokens : "—"}
                   </span>
                 </div>
                 <div>

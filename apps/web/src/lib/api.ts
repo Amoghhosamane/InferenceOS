@@ -47,6 +47,25 @@ export async function deleteConversation(id: string): Promise<void> {
   await fetch(`${API_BASE}/api/v1/conversations/${id}`, { method: "DELETE" });
 }
 
+export async function saveConversationMessage(
+  conversationId: string,
+  message: {
+    role: "system" | "user" | "assistant";
+    content: string;
+    model?: string;
+    provider?: string;
+    latency_ms?: number;
+  }
+): Promise<ChatMessage> {
+  const res = await fetch(`${API_BASE}/api/v1/conversations/${conversationId}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(message),
+  });
+  if (!res.ok) throw new Error("Failed to persist conversation message");
+  return res.json();
+}
+
 /**
  * Robust Server-Sent Events client using eventsource-parser.
  * Handles \r\n\r\n, \n\n, chunk fragmentation, multiline payloads, and clean cancellation.

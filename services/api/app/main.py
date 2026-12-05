@@ -8,6 +8,7 @@ from app.config import settings
 from app.routers.api import api_router
 from app.services.db import init_db
 from app.services.redis_manager import redis_service
+from app.services.http_client import http_client_manager
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -26,8 +27,9 @@ async def lifespan(app: FastAPI):
     # Initialize shared Redis connection pool
     await redis_service.initialize()
     yield
-    # Gracefully disconnect Redis
+    # Gracefully disconnect Redis and pooled HTTP clients
     await redis_service.close()
+    await http_client_manager.close()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

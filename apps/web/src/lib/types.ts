@@ -60,7 +60,24 @@ export interface MetricsSummary {
     requests: number;
     errors: number;
     avg_latency_ms: number;
+    tokens?: number;
+    circuit_state?: string;
   }>;
+  model_breakdown?: Record<string, {
+    provider: string;
+    requests: number;
+    errors: number;
+    avg_latency_ms: number;
+    p50_latency_ms: number;
+    p95_latency_ms: number;
+    p50_ttft_ms: number;
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  }>;
+  total_tokens?: number;
+  fallbacks_triggered?: number;
+  circuit_breakers?: Record<string, string>;
   active_mock_mode: boolean;
   sample_size: number;
   timeframe: string;
