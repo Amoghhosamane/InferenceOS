@@ -619,12 +619,16 @@ export default function HomePage() {
               Open-source · Local-first · Apache 2.0
             </p>
             <h1 className="mt-4 max-w-3xl text-3xl font-semibold tracking-tight text-[#EDF1ED] sm:text-5xl sm:leading-[1.1]">
-              Your AI inference. Your hardware. Your control.
+              Your GPU. Every model. One intelligent inference layer.
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-relaxed text-[#9CA89E] sm:text-lg">
-              Hardware-aware local and cloud inference routing for AI developers and coding agents.
-              Probe your local or OpenAI-compatible endpoints for streaming, tool-call reliability,
-              and latency—then route every request across your GPU and cloud fallbacks automatically.
+              Hardware-aware inference routing for AI developers and coding agents. Probe local
+              and compatible inference endpoints for streaming, tool-call reliability, and latency.
+              Automatically route requests across local GPUs and cloud providers based on hardware
+              capacity, performance, and routing policies.
+            </p>
+            <p className="mt-4 font-mono text-xs uppercase tracking-[0.14em] text-[#A3B372]">
+              Observe · Optimize · Protect
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
