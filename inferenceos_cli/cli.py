@@ -102,10 +102,11 @@ def doctor(
     else:
         table.add_row("llama-server", _status_style("WARN"), f"{target_llama} offline ({llama['error']})")
 
-    # 5. SQLite WAL
+    # 5. SQLite WAL (shared resolve_db_path helper)
+    from app.services.db import resolve_db_path
     db_url = cfg.database_url
     if "sqlite" in db_url:
-        db_file = db_url.split("///", 1)[-1]
+        db_file = resolve_db_path(config)
         try:
             conn = sqlite3.connect(db_file)
             conn.execute("PRAGMA journal_mode=WAL;")
@@ -191,6 +192,118 @@ def probe(
     else:
         console.print("\n[bold]Suggested YAML snippet (no secrets):[/bold]")
         console.print(snippet.rstrip())
+
+
+@app.command()
+def explain(
+    trace_id: Optional[str] = typer.Argument(None, help="Trace ID to explain (defaults to most recent)"),
+    gateway_url: Optional[str] = typer.Option(None, "--gateway", help="Gateway URL (default from config)"),
+    config: Optional[str] = typer.Option(None, "--config", "-c", help="Path to inferenceos.yaml"),
+):
+    """Explain latency and routing decisions for a trace using mutually exclusive stage timings."""
+    import json as _json
+    import httpx
+    from app.services.db import migrate_traces_schema_sync, resolve_db_path
+    from app.services.yaml_config import load_yaml_config
+    from core.explainer import explain_trace
+
+    cfg = load_yaml_config(config)
+    base_url = (gateway_url or f"http://{cfg.host}:{cfg.port}").rstrip("/")
+    api_key = (os.getenv("INFERENCEOS_API_KEY") or os.getenv("GATEWAY_API_KEY") or "").strip()
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+    result = None
+    # 1. Try running gateway first
+    try:
+        with httpx.Client(timeout=2.0) as client:
+            target_id = trace_id
+            if not target_id:
+                list_resp = client.get(f"{base_url}/api/v1/traces?limit=1", headers=headers)
+                if list_resp.status_code == 200:
+                    rows = (list_resp.json() or {}).get("traces") or []
+                    if rows:
+                        target_id = rows[0].get("trace_id")
+            if target_id:
+                exp_resp = client.get(f"{base_url}/api/v1/traces/{target_id}/explain", headers=headers)
+                if exp_resp.status_code == 200:
+                    result = exp_resp.json()
+    except Exception:
+        result = None
+
+    # 2. Offline fallback directly to configured SQLite DB via shared resolve_db_path()
+    if result is None:
+        db_file = resolve_db_path(config)
+        if not Path(db_file).is_file():
+            console.print(f"[red]No trace DB found at {db_file}. Run inferenceos up first.[/red]")
+            raise typer.Exit(code=1)
+        migrate_traces_schema_sync(db_file)
+        conn = sqlite3.connect(db_file)
+        conn.row_factory = sqlite3.Row
+        try:
+            if trace_id:
+                row = conn.execute("SELECT * FROM traces WHERE trace_id = ?", (trace_id,)).fetchone()
+            else:
+                row = conn.execute("SELECT * FROM traces ORDER BY created_at DESC LIMIT 1").fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            console.print("[yellow]No matching trace found.[/yellow]")
+            raise typer.Exit(code=1)
+        trace_dict = dict(row)
+        try:
+            trace_dict["rejections"] = _json.loads(trace_dict.get("rejections_json") or "[]")
+        except Exception:
+            trace_dict["rejections"] = []
+        diagnosis = explain_trace(trace_dict)
+        result = {
+            "trace_id": trace_dict.get("trace_id"),
+            "selected_backend": trace_dict.get("selected_backend"),
+            "fallback_backend": trace_dict.get("fallback_backend"),
+            "model_name": trace_dict.get("model_name") or trace_dict.get("selected_model"),
+            "request_status": trace_dict.get("request_status") or trace_dict.get("status"),
+            "cache_status": trace_dict.get("cache_status") or "unknown",
+            "prompt_tokens": trace_dict.get("prompt_tokens"),
+            "completion_tokens": trace_dict.get("completion_tokens"),
+            **diagnosis,
+        }
+
+    stages = result["stages_ms"]
+    cum_ttft = result["cumulative_metrics"].get("ttft_ms")
+    ttft_str = f"{cum_ttft:.0f}ms" if cum_ttft is not None else "n/a"
+    fallback_str = f" -> fallback={result['fallback_backend']}" if result.get("fallback_backend") else ""
+    pt = result.get("prompt_tokens")
+    ct = result.get("completion_tokens")
+    tok_str = f"{pt if pt is not None else 'n/a'} prompt / {ct if ct is not None else 'n/a'} completion"
+
+    console.print(
+        f"[bold]Trace {str(result.get('trace_id', ''))[:12]}[/bold] · "
+        f"{stages['request_total_ms']:.0f}ms total  (Cumulative TTFT: {ttft_str})"
+    )
+    console.print(
+        f"Backend  : {result.get('selected_backend')}{fallback_str} · "
+        f"model={result.get('model_name')} · status={result.get('request_status')} · cache={result.get('cache_status')}"
+    )
+    console.print(f"Tokens   : {tok_str}")
+    console.print(
+        f"Stages   : route {stages['route_ms']:.0f}ms | queue {stages['queue_wait_ms']:.0f}ms | "
+        f"prefill {stages['prefill_ms']:.0f}ms | decode {stages['decode_ms']:.0f}ms"
+    )
+    console.print(f"Summary  : {result.get('summary')}")
+
+    if result.get("observed_facts"):
+        console.print(f"[dim]Facts    : {', '.join(result['observed_facts'])}[/dim]")
+
+    bottlenecks = result.get("bottlenecks") or []
+    if bottlenecks:
+        console.print("\n[bold]Bottlenecks (evidence-based):[/bold]")
+        for b in bottlenecks:
+            conf = str(b.get("confidence", "low")).upper()
+            color = "red" if conf == "HIGH" else ("yellow" if conf == "MEDIUM" else "cyan")
+            console.print(f"  [{color}][{conf}][/{color}] {b.get('cause')}")
+            console.print(f"         evidence: {', '.join(b.get('evidence') or [])}")
+            console.print(f"         action  : {b.get('recommendation')}")
+    else:
+        console.print("\n[green]No bottlenecks detected (healthy fast path).[/green]")
 
 
 @app.command()

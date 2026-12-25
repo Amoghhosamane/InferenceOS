@@ -1,7 +1,13 @@
-import { ModelMetadata, Conversation, ChatMessage, MetricsSummary, StreamChunk, RouteTrace, HardwareStatus, LiveTelemetry, AnalyticsSummary } from "./types";
+import { ModelMetadata, Conversation, ChatMessage, MetricsSummary, StreamChunk, RouteTrace, TraceExplanation, HardwareStatus, LiveTelemetry, AnalyticsSummary } from "./types";
 import { createParser, EventSourceMessage } from "eventsource-parser";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8787";
+
+export async function fetchTraceExplain(traceId: string): Promise<TraceExplanation> {
+  const res = await fetch(`${API_BASE}/api/v1/traces/${encodeURIComponent(traceId)}/explain`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Trace explanation unavailable");
+  return res.json();
+}
 
 export async function fetchLiveTelemetry(): Promise<LiveTelemetry> {
   const res = await fetch(`${API_BASE}/telemetry/live`, { cache: "no-store" });

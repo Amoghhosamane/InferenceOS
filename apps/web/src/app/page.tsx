@@ -5,8 +5,9 @@ import Link from "next/link";
 import { ArrowRight, Check, Cloud, Copy, Cpu, RefreshCw, Terminal } from "lucide-react";
 import PixelBlast from "@/components/PixelBlast";
 import ReflectiveCard from "@/components/ReflectiveCard";
-import { fetchAnalyticsSummary, fetchLiveTelemetry, fetchTraces } from "@/lib/api";
-import { AnalyticsSummary, LiveTelemetry, RouteTrace } from "@/lib/types";
+import LocalInstallCard from "@/components/LocalInstallCard";
+import { fetchAnalyticsSummary, fetchLiveTelemetry, fetchTraceExplain, fetchTraces } from "@/lib/api";
+import { AnalyticsSummary, LiveTelemetry, RouteTrace, TraceExplanation } from "@/lib/types";
 
 type OsTab = "windows" | "linux";
 type IdeTab = "cline" | "continue" | "opencode";
@@ -111,7 +112,12 @@ client = OpenAI(
 
 response = client.chat.completions.create(
     model="auto",
-    messages=[{"role": "user", "content": "Explain SQLite WAL mode concisely."}],
+    messages=[
+        {
+            "role": "user",
+            "content": "Explain SQLite WAL mode concisely.",
+        }
+    ],
     stream=False,
 )
 
@@ -148,6 +154,188 @@ const IDE_SNIPPETS: Record<IdeTab, { label: string; code: string }> = {
   },
 };
 
+const THREE_PILLARS = [
+  {
+    index: "01",
+    title: "Observe",
+    body: "Hardware telemetry, SQLite WAL traces, and evidence-based latency diagnostics.",
+  },
+  {
+    index: "02",
+    title: "Optimize",
+    body: "Hardware-aware routing, slot scheduling, and pre-first-token cloud failover (Groq, Gemini, OpenRouter, Inception Labs — more cloud providers coming soon).",
+  },
+  {
+    index: "03",
+    title: "Protect",
+    body: "VRAM & battery guards, zero stored secrets in YAML/DB/frontend, fail-closed free_only: true, and v0.2.0 Secret Firewall & Confidential Routing.",
+  },
+];
+
+const SAMPLE_DIAGNOSIS: TraceExplanation = {
+  trace_id: "sample-482",
+  selected_backend: "local/llama-server",
+  fallback_backend: null,
+  model_name: "local/llama",
+  request_status: "success",
+  cache_status: "miss",
+  prompt_tokens: 4120,
+  completion_tokens: 318,
+  summary: "Slot saturation and possible cold prefill accounted for most of the 12.1s request duration.",
+  observed_facts: [
+    "selected_backend=local/llama-server",
+    "cache_status=miss",
+    "ttft_ms=8000",
+  ],
+  stages_ms: {
+    route_ms: 3,
+    queue_wait_ms: 4100,
+    prefill_ms: 3897,
+    decode_ms: 4100,
+    request_total_ms: 12100,
+  },
+  cumulative_metrics: {
+    ttft_ms: 8000,
+  },
+  bottlenecks: [
+    {
+      cause: "Slot saturation waited 4.1s for an open local slot",
+      confidence: "high",
+      evidence: ["queue_wait_ms=4100", "slots_busy=4", "slots_total=4"],
+      recommendation: "Increase llama-server --parallel or enable cloud spillover on slot saturation.",
+    },
+    {
+      cause: "Possible cold prefill or upstream queue delay",
+      confidence: "medium",
+      evidence: ["cache_status=miss", "prefill_ms=3897"],
+      recommendation: "Keep active agent sessions pinned to a warm backend to reduce repeated prompt prefill.",
+    },
+  ],
+};
+
+function DiagnosisPanel({
+  diagnosis,
+  isSample = false,
+}: {
+  diagnosis: TraceExplanation;
+  isSample?: boolean;
+}) {
+  const { stages_ms, cumulative_metrics, bottlenecks } = diagnosis;
+  const total = Math.max(stages_ms.request_total_ms, 1);
+  const segs = [
+    { label: "route", ms: stages_ms.route_ms, color: "#637065" },
+    { label: "queue", ms: stages_ms.queue_wait_ms, color: "#B85C4F" },
+    { label: "prefill", ms: stages_ms.prefill_ms, color: "#849456" },
+    { label: "decode", ms: stages_ms.decode_ms, color: "#4E9A68" },
+  ];
+
+  return (
+    <div className="border-t border-[#1E2A21] bg-[#060807]/80 p-4 font-mono text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] uppercase tracking-[0.12em] text-[#849456]">
+          {isSample
+            ? "Illustrative sample diagnosis — start gateway with inferenceos up for live traces"
+            : "Performance Autopilot Diagnosis"}
+        </span>
+        <span className="text-[11px] text-[#9CA89E]">
+          {stages_ms.request_total_ms.toFixed(0)}ms total · Cumulative TTFT:{" "}
+          <span className="text-[#EDF1ED]">
+            {cumulative_metrics.ttft_ms != null ? `${cumulative_metrics.ttft_ms.toFixed(0)}ms` : "n/a"}
+          </span>
+        </span>
+      </div>
+
+      {/* Metadata Strip */}
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#9CA89E]">
+        <span>
+          backend=<span className="text-[#A3B372]">{diagnosis.selected_backend}</span>
+        </span>
+        {diagnosis.fallback_backend && (
+          <span>
+            fallback=<span className="text-[#A3B372]">{diagnosis.fallback_backend}</span>
+          </span>
+        )}
+        <span>
+          model=<span className="text-[#EDF1ED]">{diagnosis.model_name || "—"}</span>
+        </span>
+        <span>
+          status=<span className="text-[#EDF1ED]">{diagnosis.request_status || "—"}</span>
+        </span>
+        <span>
+          cache=<span className="text-[#EDF1ED]">{diagnosis.cache_status || "unknown"}</span>
+        </span>
+        <span>
+          tokens=
+          <span className="text-[#EDF1ED]">
+            {diagnosis.prompt_tokens ?? "—"} / {diagnosis.completion_tokens ?? "—"}
+          </span>
+        </span>
+      </div>
+
+      {/* Mutually Exclusive Stage Stacked Bar */}
+      <div className="mt-3 flex h-2.5 w-full overflow-hidden bg-[#141C16]">
+        {segs.map((s) =>
+          s.ms > 0 ? (
+            <div
+              key={s.label}
+              title={`${s.label}: ${s.ms.toFixed(0)}ms`}
+              style={{ width: `${Math.max(1.5, (s.ms / total) * 100)}%`, backgroundColor: s.color }}
+            />
+          ) : null
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#9CA89E]">
+        {segs.map((s) => (
+          <span key={s.label} className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-2 w-2" style={{ backgroundColor: s.color }} aria-hidden="true" />
+            {s.label}: {s.ms.toFixed(0)}ms
+          </span>
+        ))}
+      </div>
+
+      <p className="mt-3 text-xs leading-relaxed text-[#EDF1ED]">{diagnosis.summary}</p>
+
+      {/* Bottlenecks */}
+      {bottlenecks.length > 0 ? (
+        <div className="mt-3 space-y-2">
+          {bottlenecks.map((b, idx) => {
+            const conf = b.confidence.toUpperCase();
+            const badgeColor =
+              conf === "HIGH"
+                ? "border-[#B85C4F]/60 text-[#B85C4F]"
+                : conf === "MEDIUM"
+                ? "border-[#849456] text-[#A3B372]"
+                : "border-[#2E3E31] text-[#9CA89E]";
+            return (
+              <div key={idx} className="border border-[#1E2A21] bg-[#0D120E] p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`border px-1.5 py-0.5 text-[10px] ${badgeColor}`}>{conf}</span>
+                  <span className="text-[#EDF1ED]">{b.cause}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {b.evidence.map((ev) => (
+                    <span
+                      key={ev}
+                      className="border border-[#1E2A21] bg-[#141C16] px-1.5 py-0.5 text-[10px] text-[#9CA89E]"
+                    >
+                      {ev}
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-2 text-[11px] text-[#A3B372]">→ {b.recommendation}</div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="mt-3 text-[11px] text-[#4E9A68]">
+          No bottlenecks detected (healthy fast path).
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function HomePage() {
   const [osTab, setOsTab] = useState<OsTab>("windows");
   const [ideTab, setIdeTab] = useState<IdeTab>("cline");
@@ -157,6 +345,27 @@ export default function HomePage() {
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [gatewayState, setGatewayState] = useState<"loading" | "online" | "offline">("loading");
   const [refreshing, setRefreshing] = useState(false);
+  const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
+  const [traceExplanations, setTraceExplanations] = useState<Record<string, TraceExplanation>>({});
+  const [explainLoadingId, setExplainLoadingId] = useState<string | null>(null);
+
+  const toggleTraceExplain = async (traceId: string) => {
+    if (expandedTraceId === traceId) {
+      setExpandedTraceId(null);
+      return;
+    }
+    setExpandedTraceId(traceId);
+    if (traceExplanations[traceId]) return;
+    setExplainLoadingId(traceId);
+    try {
+      const exp = await fetchTraceExplain(traceId);
+      setTraceExplanations((prev) => ({ ...prev, [traceId]: exp }));
+    } catch {
+      // leave empty cleanly if offline
+    } finally {
+      setExplainLoadingId(null);
+    }
+  };
 
   const loadLiveState = useCallback(async () => {
     setRefreshing(true);
@@ -214,10 +423,32 @@ export default function HomePage() {
             <img src="/inferenceos-logo.png" alt="InferenceOS logo" className="h-9 w-9 object-contain" />
             <span className="text-sm font-semibold tracking-tight text-[#EDF1ED]">InferenceOS</span>
             <span className="font-mono text-xs text-[#637065]">v0.1.0</span>
+            <span
+              className="hidden items-center gap-1.5 border border-[#1E2A21] bg-[#0D120E] px-2 py-0.5 font-mono text-[10px] lg:inline-flex"
+              title="Local gateway status at http://127.0.0.1:8787"
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  gatewayState === "online"
+                    ? "bg-[#4E9A68]"
+                    : gatewayState === "offline"
+                    ? "bg-[#B85C4F]"
+                    : "bg-[#637065]"
+                }`}
+                aria-hidden="true"
+              />
+              <span className={gatewayState === "online" ? "text-[#4E9A68]" : "text-[#9CA89E]"}>
+                {gatewayState === "online"
+                  ? "GATEWAY LIVE (127.0.0.1:8787)"
+                  : gatewayState === "offline"
+                  ? "GATEWAY OFFLINE"
+                  : "CHECKING"}
+              </span>
+            </span>
           </div>
-          <nav className="flex items-center gap-4 text-xs text-[#9CA89E] sm:gap-6">
-            <a href="#how-it-works" className="hidden transition hover:text-[#A3B372] sm:inline">
-              How It Works
+          <nav className="flex items-center gap-4 text-xs text-[#9CA89E] sm:gap-5">
+            <a href="#pillars" className="hidden transition hover:text-[#A3B372] md:inline">
+              Pillars
             </a>
             <a href="#install" className="transition hover:text-[#A3B372]">
               Install
@@ -225,6 +456,12 @@ export default function HomePage() {
             <a href="#dashboard" className="transition hover:text-[#A3B372]">
               Dashboard
             </a>
+            <a href="#roadmap" className="hidden transition hover:text-[#A3B372] sm:inline">
+              Roadmap
+            </a>
+            <Link href="/chat" className="hidden font-mono transition hover:text-[#A3B372] sm:inline">
+              /chat
+            </Link>
             <a
               href="https://github.com/Amoghhosamane/InferenceOS"
               target="_blank"
@@ -303,6 +540,22 @@ export default function HomePage() {
               Windows &amp; Linux · Local (llama.cpp) + Cloud · OpenAI-compatible · NVIDIA telemetry
               built-in (graceful fallback on non-NVIDIA systems)
             </p>
+          </div>
+        </section>
+
+        {/* C0. Observe · Optimize · Protect Three Pillars (#pillars) */}
+        <section id="pillars" className="scroll-mt-20 border-b border-[#1E2A21] py-12">
+          <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#849456]">
+            Observe · Optimize · Protect
+          </p>
+          <div className="mt-5 grid grid-cols-1 gap-px border border-[#1E2A21] bg-[#1E2A21] md:grid-cols-3">
+            {THREE_PILLARS.map((pillar) => (
+              <div key={pillar.index} className="bg-[#0D120E] p-5">
+                <span className="font-mono text-xs text-[#849456]">{pillar.index}</span>
+                <h2 className="mt-2 text-lg font-medium text-[#EDF1ED]">{pillar.title}</h2>
+                <p className="mt-2 text-sm leading-relaxed text-[#9CA89E]">{pillar.body}</p>
+              </div>
+            ))}
           </div>
         </section>
 
@@ -595,7 +848,7 @@ export default function HomePage() {
                 ) : telemetry?.ac_power === false ? (
                   <span className="text-[#A3B372]">Battery</span>
                 ) : (
-                  <span className="text-[#9CA89E]">Unknown</span>
+                  <span className="text-[#9CA89E]">AC / Desktop</span>
                 )}
               </div>
             </div>
@@ -745,8 +998,13 @@ export default function HomePage() {
             </div>
 
             {gatewayState === "offline" || traces.length === 0 ? (
-              <div className="p-6 font-mono text-xs text-[#9CA89E]">
-                No local traces yet — run inferenceos up or pytest to inspect routing decisions.
+              <div>
+                <div className="p-6 font-mono text-xs text-[#9CA89E]">
+                  No local traces yet — run inferenceos up or pytest to inspect live routing decisions.
+                </div>
+                {gatewayState === "offline" && (
+                  <DiagnosisPanel diagnosis={SAMPLE_DIAGNOSIS} isSample />
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -763,30 +1021,59 @@ export default function HomePage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#1E2A21]">
-                    {traces.map((t) => (
-                      <tr key={t.trace_id} className="hover:bg-[#141C16]">
-                        <td className="px-4 py-2.5 text-[#9CA89E]">{t.trace_id.slice(0, 8)}</td>
-                        <td className="px-4 py-2.5 text-[#A3B372]">
-                          {t.selected_backend}:{t.selected_model}
-                        </td>
-                        <td className="max-w-xs truncate px-4 py-2.5 text-[#9CA89E]" title={t.decision_reason}>
-                          {t.decision_reason}
-                        </td>
-                        <td className="px-4 py-2.5 text-[#EDF1ED]">
-                          {t.vram_free_mb != null ? `${Math.round(t.vram_free_mb)} MB` : "—"}
-                        </td>
-                        <td className="px-4 py-2.5 text-[#EDF1ED]">
-                          {t.ttft_ms != null ? `${t.ttft_ms.toFixed(0)} ms` : "—"}
-                        </td>
-                        <td className="px-4 py-2.5 text-[#EDF1ED]">{t.fallback_count}</td>
-                        <td className="px-4 py-2.5">
-                          <span className={t.status === "ok" ? "text-[#4E9A68]" : "text-[#B85C4F]"}>
-                            {t.status}
-                            {t.error_code ? ` (${t.error_code})` : ""}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                    {traces.map((t) => {
+                      const isOpen = expandedTraceId === t.trace_id;
+                      return (
+                        <React.Fragment key={t.trace_id}>
+                          <tr
+                            onClick={() => toggleTraceExplain(t.trace_id)}
+                            className="cursor-pointer hover:bg-[#141C16]"
+                            title="Click to expand Performance Autopilot diagnosis"
+                          >
+                            <td className="px-4 py-2.5 text-[#9CA89E]">
+                              <span className="mr-1.5 text-[#849456]">{isOpen ? "▾" : "▸"}</span>
+                              {t.trace_id.slice(0, 8)}
+                            </td>
+                            <td className="px-4 py-2.5 text-[#A3B372]">
+                              {t.selected_backend}:{t.selected_model}
+                            </td>
+                            <td className="max-w-xs truncate px-4 py-2.5 text-[#9CA89E]" title={t.decision_reason}>
+                              {t.decision_reason}
+                            </td>
+                            <td className="px-4 py-2.5 text-[#EDF1ED]">
+                              {t.vram_free_mb != null ? `${Math.round(t.vram_free_mb)} MB` : "—"}
+                            </td>
+                            <td className="px-4 py-2.5 text-[#EDF1ED]">
+                              {t.ttft_ms != null ? `${t.ttft_ms.toFixed(0)} ms` : "—"}
+                            </td>
+                            <td className="px-4 py-2.5 text-[#EDF1ED]">{t.fallback_count}</td>
+                            <td className="px-4 py-2.5">
+                              <span className={t.status === "ok" ? "text-[#4E9A68]" : "text-[#B85C4F]"}>
+                                {t.request_status || t.status}
+                                {t.error_code ? ` (${t.error_code})` : ""}
+                              </span>
+                            </td>
+                          </tr>
+                          {isOpen && (
+                            <tr>
+                              <td colSpan={7} className="p-0">
+                                {explainLoadingId === t.trace_id ? (
+                                  <div className="border-t border-[#1E2A21] bg-[#060807] p-4 font-mono text-xs text-[#9CA89E]">
+                                    Running explain_trace()...
+                                  </div>
+                                ) : traceExplanations[t.trace_id] ? (
+                                  <DiagnosisPanel diagnosis={traceExplanations[t.trace_id]} />
+                                ) : (
+                                  <div className="border-t border-[#1E2A21] bg-[#060807] p-4 font-mono text-xs text-[#B85C4F]">
+                                    Unable to load trace diagnosis.
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -829,6 +1116,8 @@ export default function HomePage() {
             </div>
 
             <div className="space-y-4">
+              <LocalInstallCard />
+
               <div className="border border-[#1E2A21] bg-[#0D120E]">
                 <div className="flex items-center justify-between border-b border-[#1E2A21] bg-[#141C16] px-4 py-2">
                   <span className="font-mono text-xs text-[#9CA89E]">python (openai sdk)</span>
@@ -881,6 +1170,163 @@ export default function HomePage() {
                   <code>{IDE_SNIPPETS[ideTab].code}</code>
                 </pre>
               </div>
+            </div>
+          </div>
+        </section>
+        {/* G. Public Roadmap & Security Architecture (#roadmap) */}
+        <section id="roadmap" className="scroll-mt-20 border-t border-[#1E2A21] py-16">
+          <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#849456]">
+            PUBLIC ROADMAP · OPEN FOR CONTRIBUTORS
+          </p>
+          <h2 className="mt-3 max-w-3xl text-2xl font-semibold tracking-tight text-[#EDF1ED] sm:text-3xl">
+            Built for local control. Engineered next for confidential routing.
+          </h2>
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#9CA89E] sm:text-base">
+            InferenceOS starts as a hardware-aware local + cloud router—and is evolving into a
+            policy-aware gateway that keeps secrets from ever leaving your machine.
+          </p>
+
+          {/* 3-Column Release Roadmap Grid */}
+          <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {/* v0.1.0 — LIVE NOW */}
+            <div className="flex flex-col border border-[#1E2A21] bg-[#0D120E] p-5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs font-medium text-[#EDF1ED]">v0.1.0</span>
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#4E9A68]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#4E9A68]" aria-hidden="true" />
+                  LIVE NOW
+                </span>
+              </div>
+              <h3 className="mt-3 text-base font-medium text-[#EDF1ED]">
+                Core Gateway + Performance Autopilot
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm leading-relaxed text-[#9CA89E]">
+                <li>• Live NVIDIA VRAM, AC/battery &amp; llama.cpp slot telemetry</li>
+                <li>• Deterministic explain_trace() with mutually exclusive stage timings</li>
+                <li>• SQLite WAL traces, analytics dashboard &amp; doctor / probe / explain CLI</li>
+                <li>• Pre-token cloud failover (Groq, Gemini, OpenRouter, Inception Labs)</li>
+              </ul>
+            </div>
+
+            {/* v0.2.0 — NEXT · OPEN FOR CONTRIBUTORS */}
+            <div className="flex flex-col border border-[#4E5A36] bg-[#0D120E] p-5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs font-medium text-[#EDF1ED]">v0.2.0</span>
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#A3B372]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#A3B372]" aria-hidden="true" />
+                  NEXT · OPEN FOR CONTRIBUTORS
+                </span>
+              </div>
+              <h3 className="mt-3 text-base font-medium text-[#EDF1ED]">
+                Secret Firewall + Confidential Routing + Loop Guard
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm leading-relaxed text-[#9CA89E]">
+                <li>• Pure-Python pre-routing scanner (regex + entropy, sub-5ms target)</li>
+                <li>• Policy actions: reroute_local, redact, or block (fail-closed local)</li>
+                <li>• Repeated tool-failure Loop Guard with smart escalation</li>
+                <li>• Zero-secret SQLite audit logs &amp; offline pytest recall/latency benchmark</li>
+              </ul>
+            </div>
+
+            {/* v0.3.0 — PLANNED */}
+            <div className="flex flex-col border border-[#1E2A21] bg-[#0D120E] p-5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs font-medium text-[#EDF1ED]">v0.3.0</span>
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#637065]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#637065]" aria-hidden="true" />
+                  PLANNED
+                </span>
+              </div>
+              <h3 className="mt-3 text-base font-medium text-[#EDF1ED]">
+                Ecosystem + Hardware Telemetry + Model Lifecycle
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm leading-relaxed text-[#9CA89E]">
+                <li>• Cloud provider ecosystem expansion (more providers coming soon)</li>
+                <li>• Apple Silicon (Metal) &amp; Linux AMD (rocm-smi) telemetry</li>
+                <li>• Ollama slot adapter, Anthropic /v1/messages ingress &amp; idle warm-pool lifecycle</li>
+              </ul>
+            </div>
+          </div>
+
+          {/* v0.2.0 Architecture Preview Strip */}
+          <div className="mt-6 border border-[#1E2A21] bg-[#0D120E]">
+            <div className="border-b border-[#1E2A21] bg-[#141C16] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[#849456]">
+              v0.2.0 Architecture Preview — Confidential Routing Flow
+            </div>
+            <div className="p-5 sm:p-6">
+              <div className="flex flex-col items-stretch gap-3 lg:flex-row lg:items-center lg:gap-0">
+                <div className="border border-[#2E3E31] bg-[#141C16] px-4 py-3 text-center lg:min-w-[155px]">
+                  <div className="font-mono text-xs text-[#EDF1ED]">Incoming Request</div>
+                </div>
+
+                <div className="flex justify-center text-[#849456] lg:px-2.5" aria-hidden="true">
+                  <span className="font-mono text-sm lg:hidden">↓</span>
+                  <span className="hidden font-mono text-sm lg:inline">→</span>
+                </div>
+
+                <div className="border border-[#4E5A36] bg-[#141C16] px-4 py-3 text-center lg:min-w-[195px]">
+                  <div className="font-mono text-xs text-[#A3B372]">Secret Firewall</div>
+                  <div className="mt-0.5 font-mono text-[11px] text-[#637065]">Regex + Entropy</div>
+                </div>
+
+                <div className="flex justify-center text-[#849456] lg:px-2.5" aria-hidden="true">
+                  <span className="font-mono text-sm lg:hidden">↓</span>
+                  <span className="hidden font-mono text-sm lg:inline">→</span>
+                </div>
+
+                <div className="border border-[#2E3E31] bg-[#143322] px-4 py-3 text-center lg:min-w-[140px]">
+                  <div className="font-mono text-xs text-[#EDF1ED]">Policy Engine</div>
+                </div>
+
+                <div className="flex justify-center text-[#849456] lg:px-2.5" aria-hidden="true">
+                  <span className="font-mono text-sm lg:hidden">↓</span>
+                  <span className="hidden font-mono text-sm lg:inline">→</span>
+                </div>
+
+                <div className="flex flex-1 flex-col gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border border-[#2E3E31] bg-[#141C16] px-3.5 py-2 font-mono text-xs">
+                    <span className="text-[#A3B372]">Sensitive → Force Local LLM (llama.cpp)</span>
+                    <span className="text-[11px] text-[#637065]">Fail-closed if offline</span>
+                  </div>
+                  <div className="border border-[#2E3E31] bg-[#141C16] px-3.5 py-2 font-mono text-xs text-[#4E9A68]">
+                    Non-Sensitive → Hardware + Cloud Router
+                  </div>
+                  <div className="border border-[#2E3E31] bg-[#141C16] px-3.5 py-2 font-mono text-xs text-[#B85C4F]">
+                    Violation → Block (403 · Zero Egress)
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Contributor Callout Bar */}
+          <div className="mt-6 flex flex-col gap-4 border border-[#1E2A21] bg-[#0D120E] p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="text-base font-medium text-[#EDF1ED]">
+                Help build v0.2.0 in the open.
+              </h3>
+              <p className="mt-1 text-sm text-[#9CA89E]">
+                Looking for contributors on secret detection benchmarks, Apple Silicon / AMD ROCm
+                telemetry, Ollama adapters, and Anthropic ingress. Apache 2.0.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-3">
+              <a
+                href="https://github.com/Amoghhosamane/InferenceOS/issues"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 border border-[#296B46] bg-[#1F5436] px-4 py-2 text-xs font-medium text-[#EDF1ED] transition hover:bg-[#296B46]"
+              >
+                Explore Good First Issues
+              </a>
+              <a
+                href="https://github.com/Amoghhosamane/InferenceOS"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 border border-[#2E3E31] bg-[#141C16] px-4 py-2 text-xs font-medium text-[#EDF1ED] transition hover:border-[#4E5A36] hover:text-[#A3B372]"
+              >
+                Star on GitHub
+              </a>
             </div>
           </div>
         </section>

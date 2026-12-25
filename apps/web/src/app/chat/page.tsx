@@ -20,7 +20,7 @@ import {
 import { ModelMetadata, Conversation, ChatMessage, StreamChunk } from "@/lib/types";
 
 export default function Home() {
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isCompareMode, setIsCompareMode] = useState(false);
   const [isMetricsOpen, setIsMetricsOpen] = useState(false);

@@ -95,16 +95,64 @@ export interface RouteTrace {
   created_at: number;
   requested_model: string;
   selected_backend: string;
+  fallback_backend?: string | null;
   selected_model: string;
+  model_name?: string | null;
   decision_reason: string;
   rejections: TraceRejection[];
+  request_status?: string | null;
+  local_skipped_reason?: string | null;
+  cache_status?: string | null;
+  prompt_tokens?: number | null;
+  completion_tokens?: number | null;
+  route_ms?: number | null;
+  queue_wait_ms?: number | null;
+  prefill_ms?: number | null;
+  decode_ms?: number | null;
+  request_total_ms?: number | null;
   vram_free_mb: number | null;
+  vram_required_mb?: number | null;
   ac_power: boolean | null;
+  on_battery?: boolean | null;
+  slots_busy?: number | null;
+  slots_total?: number | null;
+  failover_attempts?: number | null;
   ttft_ms: number | null;
   tpot_ms: number | null;
   fallback_count: number;
   status: string;
   error_code: string | null;
+}
+
+export interface TraceBottleneck {
+  cause: string;
+  confidence: "high" | "medium" | "low";
+  evidence: string[];
+  recommendation: string;
+}
+
+export interface TraceExplanation {
+  trace_id: string;
+  selected_backend: string;
+  fallback_backend?: string | null;
+  model_name?: string | null;
+  request_status?: string | null;
+  cache_status?: string | null;
+  prompt_tokens?: number | null;
+  completion_tokens?: number | null;
+  summary: string;
+  observed_facts: string[];
+  stages_ms: {
+    route_ms: number;
+    queue_wait_ms: number;
+    prefill_ms: number;
+    decode_ms: number;
+    request_total_ms: number;
+  };
+  cumulative_metrics: {
+    ttft_ms: number | null;
+  };
+  bottlenecks: TraceBottleneck[];
 }
 
 export interface LiveTelemetry {

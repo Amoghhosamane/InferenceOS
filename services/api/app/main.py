@@ -1,6 +1,8 @@
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
@@ -11,7 +13,11 @@ from app.services.db import init_db
 from app.services.http_client import http_client_manager
 from app.services.local_agent import local_node_agent
 from app.services.redis_manager import redis_service
+from app.services.security import install_log_redaction, redact_log_text
 from app.services.yaml_config import load_yaml_config
+
+install_log_redaction()
+logger = logging.getLogger("inferenceos.gateway")
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -27,9 +33,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize SQLite WAL (default) / optional PostgreSQL schema
     await init_db()
-    # Configure and start Local Node Agent telemetry loop
     cfg = load_yaml_config()
     local_node_agent.configure(
         base_url=cfg.local.base_url,
@@ -38,7 +42,6 @@ async def lifespan(app: FastAPI):
     )
     if cfg.local.enabled:
         local_node_agent.start()
-    # Redis is strictly optional — only connect when REDIS_URL is explicitly set
     if settings.REDIS_URL.strip():
         await redis_service.initialize()
     yield
@@ -54,6 +57,28 @@ app = FastAPI(
     version=settings.VERSION,
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Strip request bodies, auth headers, credentials, and tracebacks from unhandled error responses."""
+    logger.error(
+        "Unhandled exception on %s %s: %s",
+        request.method,
+        request.url.path,
+        redact_log_text(exc.__class__.__name__),
+    )
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "message": "Internal gateway error",
+                "type": "inferenceos_error",
+                "code": "internal_error",
+            }
+        },
+    )
+
 
 app.add_middleware(SecurityHeadersMiddleware)
 
