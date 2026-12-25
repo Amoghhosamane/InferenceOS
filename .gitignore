@@ -7,6 +7,24 @@
 # Local runtime config (keep example template)
 inferenceos.yaml
 
+# Private certificates, keys, and credential files
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials.json
+
+# Local GPU model weights & large downloads
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+*.ckpt
+models/
+
 # Python
 __pycache__/
 *.py[cod]
