@@ -1,0 +1,99 @@
+# InferenceOS v0.1.0 — Local-First Hardware-Aware Routing Configuration
+# Zero raw API keys here: cloud adapters reference environment variable names ONLY.
+
+version: "0.1.0"
+host: "127.0.0.1"
+port: 8787
+
+# Default storage: SQLite in WAL mode (zero external services required).
+# Optional PostgreSQL: postgresql+asyncpg://user:password@localhost:5432/inferenceos
+database_url: "sqlite+aiosqlite:///./inferenceos.db"
+
+policy:
+  # Block paid and unknown-pricing backends fail-closed.
+  free_only: true
+  # Refuse local GPU routing when running on laptop battery.
+  require_ac_for_local: true
+  # Route to local llama-server first when healthy, on AC power, and VRAM fits.
+  prefer_local_when_available: true
+  # Maximum pre-first-token failover attempts across eligible backups.
+  max_fallbacks: 3
+
+local:
+  enabled: true
+  name: "local-llama"
+  base_url: "http://127.0.0.1:9931/v1"
+  model: "local/llama"
+  api_key_env: null
+  # Conservative VRAM budget (MB): weights + kv_cache + runtime + safety <= free - reserved
+  weights_mb: 3200
+  kv_cache_mb: 512
+  runtime_mb: 384
+  safety_mb: 512
+  require_ac_power: true
+  sample_interval_ms: 2000
+  stale_after_ms: 10000
+  supports_tools: true
+  supports_parallel_tools: false
+
+# Optional cloud fallbacks — ignored cleanly when api_key_env is unset.
+backends:
+  - id: "groq-gpt-oss-20b"
+    provider: "groq"
+    base_url: "https://api.groq.com/openai/v1"
+    api_key_env: "GROQ_API_KEY"
+    model: "openai/gpt-oss-20b"
+    free_tier: true
+    pricing_status: "verified_free"
+    priority: 10
+    rpm_limit: 30
+    supports_tools: true
+    supports_parallel_tools: true
+
+  - id: "gemini-2.5-flash"
+    provider: "gemini"
+    base_url: "https://generativelanguage.googleapis.com/v1beta/openai"
+    api_key_env: "GEMINI_API_KEY"
+    model: "gemini-2.5-flash"
+    free_tier: true
+    pricing_status: "verified_free"
+    priority: 20
+    rpm_limit: 15
+    supports_tools: true
+    supports_parallel_tools: true
+
+  - id: "openrouter-llama-free"
+    provider: "openrouter"
+    base_url: "https://openrouter.ai/api/v1"
+    api_key_env: "OPENROUTER_API_KEY"
+    model: "meta-llama/llama-3.3-70b-instruct:free"
+    free_tier: true
+    pricing_status: "verified_free"
+    priority: 30
+    rpm_limit: 20
+    supports_tools: true
+    supports_parallel_tools: false
+
+  # Optional Inception Labs Mercury (one-time 100M promotional token grant, NOT a recurring free tier)
+  # - id: "inception-mercury-3"
+  #   provider: "inception"
+  #   base_url: "https://api.inceptionlabs.ai/v1"
+  #   api_key_env: "INCEPTION_API_KEY"
+  #   model: "mercury-3"
+  #   free_tier: true
+  #   pricing_status: "promotional_trial"
+  #   priority: 40
+  #   supports_tools: true
+  #   supports_parallel_tools: false
+
+  # Optional self-hosted vLLM worker (uncomment if running vLLM locally/LAN)
+  # - id: "local-vllm"
+  #   provider: "vllm"
+  #   base_url: "http://127.0.0.1:8001/v1"
+  #   api_key_env: "VLLM_API_KEY"
+  #   model: "vllm/local-model"
+  #   free_tier: true
+  #   pricing_status: "verified_free"
+  #   priority: 5
+  #   supports_tools: true
+  #   supports_parallel_tools: true

@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "InferenceOS — Free-Tier Multi-Model AI Platform",
-  description: "Minimalist, Gemini-inspired unified AI gateway for Groq, Gemini, and OpenRouter free-tier models.",
+  title: "InferenceOS — Hardware-Aware Local & Cloud Inference Routing",
+  description:
+    "Open-source, local-first AI inference router. Probe OpenAI-compatible and llama.cpp endpoints for streaming, tool-call reliability, and latency—then route across your GPU and cloud fallbacks.",
 };
 
 export default function RootLayout({
@@ -12,8 +13,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="h-full">
-      <body className="h-full antialiased">{children}</body>
+    <html lang="en" className="dark h-full">
+      <body className="h-full bg-[#060807] text-[#EDF1ED] antialiased">{children}</body>
     </html>
   );
 }

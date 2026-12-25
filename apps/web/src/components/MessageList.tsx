@@ -26,9 +26,6 @@ export function MessageList({
   if (messages.length === 0 && !isStreaming) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
-        <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950 flex items-center justify-center text-blue-600 dark:text-blue-400 mb-4 shadow-sm">
-          <Bot size={26} />
-        </div>
         <h2 className="text-xl font-semibold text-[var(--text-primary)] tracking-tight">
           Welcome to InferenceOS
         </h2>

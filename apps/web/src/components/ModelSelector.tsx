@@ -67,7 +67,7 @@ export function ModelSelector({
             className="fixed inset-0 z-30"
             onClick={() => setIsOpen(false)}
           />
-          <div className="absolute left-0 mt-2 w-84 max-h-[420px] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl z-40 text-xs flex flex-col">
+          <div className="absolute left-0 mt-2 w-80 sm:w-96 max-h-[420px] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl z-40 text-xs flex flex-col">
             {/* Search filter input */}
             <div className="p-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-main)]">
               <div className="relative">

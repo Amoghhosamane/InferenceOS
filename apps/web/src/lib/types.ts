@@ -82,3 +82,105 @@ export interface MetricsSummary {
   sample_size: number;
   timeframe: string;
 }
+
+export interface TraceRejection {
+  backend: string;
+  model: string;
+  code: string;
+  reason: string;
+}
+
+export interface RouteTrace {
+  trace_id: string;
+  created_at: number;
+  requested_model: string;
+  selected_backend: string;
+  selected_model: string;
+  decision_reason: string;
+  rejections: TraceRejection[];
+  vram_free_mb: number | null;
+  ac_power: boolean | null;
+  ttft_ms: number | null;
+  tpot_ms: number | null;
+  fallback_count: number;
+  status: string;
+  error_code: string | null;
+}
+
+export interface LiveTelemetry {
+  vram_free_mb: number | null;
+  vram_total_mb: number | null;
+  nvml_available: boolean;
+  gpu_source?: string;
+  ac_power: boolean | null;
+  llama_healthy: boolean;
+  llama_free_slots: number | null;
+  llama_total_slots: number | null;
+  reserved_vram_mb: number;
+  updated_at: number;
+}
+
+export interface AnalyticsSummary {
+  hours: number;
+  total_requests: number;
+  local_requests: number;
+  cloud_requests: number;
+  local_pct: number;
+  failover_attempts: number;
+  failover_survived: number;
+  failover_survival_pct: number;
+  median_ttft_ms: number | null;
+  total_errors: number;
+  guard_rejections: Record<string, number>;
+  backend_latency: Array<{
+    selected_backend: string;
+    selected_model: string;
+    count: number;
+    p50_ttft_ms: number | null;
+    p95_ttft_ms: number | null;
+    p50_tpot_ms: number | null;
+  }>;
+  error_breakdown: Array<{
+    selected_backend: string;
+    error_code: string;
+    count: number;
+  }>;
+}
+
+export interface HardwareStatus {
+  snapshot: {
+    updated_at: number;
+    age_ms: number | null;
+    stale: boolean;
+    reserved_vram_mb: number;
+    active_leases: number;
+    ac_power: boolean | null;
+    gpu: {
+      available: boolean;
+      source: string;
+      name: string | null;
+      vram_free_mb: number | null;
+      vram_total_mb: number | null;
+      vram_used_mb: number | null;
+      temperature_c: number | null;
+      utilization_pct: number | null;
+      error: string | null;
+    };
+    llama_server: {
+      healthy: boolean;
+      models: string[];
+      slots_total: number | null;
+      slots_free: number | null;
+      error: string | null;
+    };
+  };
+  required_vram_mb: number;
+  free_only: boolean;
+  require_ac_for_local: boolean;
+  route_preview: {
+    selected_backend: string;
+    selected_model: string;
+    reason: string;
+    rejections: TraceRejection[];
+  };
+}

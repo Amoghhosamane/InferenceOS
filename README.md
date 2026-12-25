@@ -1,125 +1,167 @@
 # InferenceOS
 
-High-Performance Unified Multi-Model AI Gateway & Developer Platform
+**One front door for all your AI inference.**
 
-[![CI - Test & Quality Gates](https://github.com/Amoghhosamane/InferenceOS/actions/workflows/ci.yml/badge.svg)](https://github.com/Amoghhosamane/InferenceOS/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python: 3.13](https://img.shields.io/badge/Python-3.13-blue)](https://www.python.org/)
-[![Next.js: 15.1](https://img.shields.io/badge/Next.js-15.1-black)](https://nextjs.org/)
-[![Database: PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%20%2B%20SQLAlchemy%202.x-336791)](https://www.postgresql.org/)
-[![Cache: Redis](https://img.shields.io/badge/Cache-Redis-DC382D)](https://redis.io/)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-1F5436.svg)](LICENSE)
+[![Python: 3.10+](https://img.shields.io/badge/Python-3.10+-4E9A68)](https://www.python.org/)
+[![Next.js: 16.4](https://img.shields.io/badge/Next.js-16.4-0D120E)](https://nextjs.org/)
+[![Storage: SQLite WAL](https://img.shields.io/badge/Storage-SQLite%20WAL-849456)](https://www.sqlite.org/wal.html)
 
----
-
-## Executive Summary
-
-InferenceOS is an enterprise-grade AI model gateway and developer orchestration platform engineered with a strict free-tier-first philosophy. It unifies disparate large language model providers—including Groq (OpenAI GPT-OSS and Qwen open-weights), Google Gemini (AI Studio), OpenRouter (strictly verified `:free` endpoints), Inception Labs Mercury (diffusion LLMs via promotional trial credits), and self-hosted vLLM workers—behind a unified, low-latency Server-Sent Events (SSE) streaming API and a minimalist, Gemini-inspired web interface.
-
-The system incorporates fail-closed billing safeguards, intelligent heuristic routing with zero-cost fallback, client-side stream abort controls, end-to-end request telemetry (p50/p95 latency and Time-to-First-Token tracking without simulated GPU telemetry), and asynchronous local persistence.
+**InferenceOS is a hardware-aware AI inference router that intelligently balances local computing resources with optional cloud providers.**
 
 ---
 
-## System Architecture
+## The Problem InferenceOS Solves
 
-```
-                                  +---------------------------------------+
-                                  |     InferenceOS Web Client            |
-                                  |   Next.js 15 (App Router), React,     |
-                                  |   TypeScript, Tailwind CSS, Lucide    |
-                                  |   Deployed on Vercel                  |
-                                  +-------------------+-------------------+
-                                                      |
-                                                      | SSE / JSON REST
-                                                      v
-                                  +---------------------------------------+
-                                  |       InferenceOS API Gateway         |
-                                  |     FastAPI, Python 3.13, Pydantic    |
-                                  |  - Strict Model Allowlist Guardrail   |
-                                  |  - Fail-Closed Billing Protection     |
-                                  |  - Asynchronous SSE Stream Engine     |
-                                  |  - Deployed on Render                 |
-                                  +----+-----------+-----------+----+-----+
-                                       |           |           |    |
-           +---------------------------+           |           |    +---------------------------+
-           |                                       |           |                                |
-           v                                       v           v                                v
-+----------------------+              +----------------------+ +--------------------+ +----------------------+
-|     Groq Adapter     |              |    Gemini Adapter    | | OpenRouter Adapter | |  Inception Adapter   |
-| openai/gpt-oss-20b   |              | gemini-2.0-flash     | | meta-llama/:free   | | mercury-3 (dLLM)     |
-| openai/gpt-oss-120b  |              | gemini-1.5-flash     | | qwen-2.5-coder/:free| | mercury-voice         |
-| qwen/qwen3.8-27b     |              | gemini-1.5-flash-8b  | | (strictly :free)   | | (trial credits only) |
-| llama-3.3-70b        |              +----------------------+ +--------------------+ +----------------------+
-+----------------------+                         |
-           |                                     v
-           |                      +------------------------------+
-           |                      |  PostgreSQL / SQLAlchemy     |
-           |                      |  Asyncpg + Alembic Migrations|
-           |                      |  Conversations & Messages    |
-           |                      +------------------------------+
-           |                                     |
-           |                                     v
-           |                      +------------------------------+
-           |                      |  Redis (aioredis)            |
-           |                      |  Sliding Window Rate Limiter |
-           |                      +------------------------------+
-           v
-+----------------------+
-| Local vLLM Worker    |
-| Port 8001 Isolation  |
-| OpenAI API Spec      |
-+----------------------+
-```
+Running AI locally gives you privacy and control without paying for every API request. But large models and demanding tasks can consume your laptop's memory, overheat your GPU, freeze your system, or drain your battery.
 
-## Local Development Instructions
+Cloud AI services like Gemini and Groq offer free access, but their rate limits and quotas can interrupt your workflow.
 
-### 1. Prerequisites
-- Python 3.10+ (tested on Python 3.13)
-- Node.js 18+ and npm
+**InferenceOS brings both worlds together through one intelligent inference gateway.**
 
-### 2. Configure Environment
-```bash
-cp .env.example .env
-```
+It checks your laptop's available memory, GPU capacity, slot availability, and power state before deciding where a request should go. Smaller tasks can run locally, while heavier tasks or unavailable local services can be routed to eligible cloud providers.
 
-### 3. Run Backend Gateway
+> **Free-tier & quota notice:** Cloud backups are **100% optional** and are not guaranteed to be always free or always available. Free-tier quotas can run out and vary by provider terms. You can disable cloud routing entirely by leaving API keys unset, or enforce `free_only: true` to block paid and unknown-pricing models fail-closed.
+
+---
+
+## One Front Door for All Your AI Inference
+
+| Layer | Role |
+| --- | --- |
+| **Local AI** | Use your own hardware (`llama.cpp` / `llama-server`) when VRAM, slots, and AC power allow. |
+| **Cloud AI** | Optionally route to eligible providers (Groq, Gemini, OpenRouter `:free`, Inception Labs Mercury promotional trial grant) when local inference isn't suitable. |
+| **InferenceOS Router** | Hardware-aware decisions · Provider health · Pre-first-token-only failover · SQLite WAL observability |
+| **Ingress** | One OpenAI-compatible API (`http://127.0.0.1:8787/v1`) with `X-InferenceOS-*` routing headers. |
+
+---
+
+## Quickstart (`v0.1.0` — Local-First, Zero Docker/Redis Required)
+
+### 1. Install
 ```powershell
-python -m pip install -r services/api/requirements.txt
-cd services/api
-alembic upgrade head
-$env:PYTHONPATH="."
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+pip install -e ".[gpu]"
 ```
-API Documentation: `http://127.0.0.1:8000/docs`
-Health Check: `GET http://127.0.0.1:8000/api/v1/health`
-Readiness Probe: `GET http://127.0.0.1:8000/api/v1/ready`
+*(Omit `[gpu]` on non-NVIDIA systems — telemetry degrades gracefully.)*
 
-### 4. Run Frontend Client
+### 2. Inspect Hardware, Probe & Boot
+```powershell
+# Check NVML/VRAM, AC power, llama-server, SQLite WAL, and optional env vars
+inferenceos doctor
+
+# Probe a local llama-server or any OpenAI-compatible endpoint
+# Tests streaming, sequential/parallel tool calls, TTFT/TPOT, and rate-limit headers (missing = unknown)
+inferenceos probe http://127.0.0.1:9931/v1 --write-yaml inferenceos.yaml
+
+# Quick check (max_tokens=8, skips tool calls) to spare tight daily free-tier quotas (e.g. OpenRouter :free)
+inferenceos probe https://openrouter.ai/api/v1 --api-key-env OPENROUTER_API_KEY --quick
+
+# Start the local OpenAI-compatible gateway on http://127.0.0.1:8787
+inferenceos up
+```
+
+### 3. IDE & Coding Agent Configs (Copy & Paste)
+
+**Cline** (OpenAI Compatible provider):
+```json
+{ "baseUrl": "http://127.0.0.1:8787/v1", "apiKey": "local", "modelId": "auto" }
+```
+
+**Continue** (`~/.continue/config.yaml`):
+```yaml
+models:
+  - { name: InferenceOS, provider: openai, apiBase: http://127.0.0.1:8787/v1, apiKey: local, model: auto }
+```
+
+**OpenCode** (`opencode.json`):
+```json
+{ "provider": { "inferenceos": { "npm": "@ai-sdk/openai-compatible", "options": { "baseURL": "http://127.0.0.1:8787/v1", "apiKey": "local" }, "models": { "auto": {} } } } }
+```
+
+### 4. Call via the OpenAI Python SDK
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://127.0.0.1:8787/v1",
+    api_key="local",  # No cloud key required for local routing
+)
+
+response = client.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "Explain SQLite WAL mode concisely."}],
+)
+
+print(response.choices[0].message.content)
+```
+
+---
+
+## Architecture
+
+```
+Client / Agent (OpenAI SDK /v1)
+        │
+        ▼
+FastAPI Gateway (raw StreamingResponse SSE passthrough)
+        │
+        ▼
+Pure Hardware & Quota Guard — evaluate_route()
+  • M_weights + M_kv_cache + M_runtime + M_safety <= free_vram - reserved_leases
+  • AC power check (psutil) & llama-server /slots availability
+  • free_only: true guard & rolling quota / Retry-After cooldowns
+        │
+   ┌────┴──────────────────────┐
+   ▼                           ▼
+Local llama.cpp         Optional Cloud Fallbacks
+(127.0.0.1:9931/v1)     (Groq · Gemini · OpenRouter :free · vLLM)
+        │
+        ▼
+SQLite WAL Request Traces + X-InferenceOS-* Headers
+```
+
+### Honest Failover Semantics
+- Failover runs **only before the first token is streamed** (`429` honoring `Retry-After`, `502`, `503`, `504`, connect errors, local OOM).
+- If an upstream stream drops **after** tokens have started, InferenceOS emits an explicit structured `mid_stream_disconnect` error—it never fakes mid-stream continuation.
+- Preserves `tool_call_id`, `tool_name`, and validates JSON arguments across fallbacks.
+
+---
+
+## Configuration
+
+- Copy `inferenceos.example.yaml` → `inferenceos.yaml` and `.env.example` → `.env`.
+- Cloud keys (`GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `INCEPTION_API_KEY`) are **optional** and referenced by environment variable name only—never written to YAML or exposed to the frontend.
+- Inception Labs Mercury offers a one-time promotional trial token grant (100M tokens), not a recurring free tier.
+- **Storage:** SQLite WAL (`./inferenceos.db`) is default. PostgreSQL (`asyncpg`) and Redis are optional extras (`pip install -e ".[postgres,redis]"`).
+
+---
+
+## Frontend Dashboard (Optional)
+
 ```powershell
 cd apps/web
 npm install
 npm run dev
 ```
-Open `http://localhost:3000` in your browser.
+Open `http://localhost:3000` for the homepage and live SQLite WAL trace dashboard (`/chat` preserves the interactive chat console).
 
 ---
 
-## Testing & Quality Verification
+## Testing & Verification (Offline, Zero API Keys)
 
 ```powershell
-# Run backend test suite (21 passing tests)
-$env:PYTHONPATH="services/api"
-python -m pytest services/api/tests -v
+# Run full backend + chaos benchmark + real OpenAI SDK test suite
+$env:PYTHONPATH="services/api;."
+py -m pytest services/api/tests -v
 
-# Run production frontend build
+# Frontend lint & production build
 cd apps/web
+npm run lint
 npm run build
-
-# Run latency benchmark harness
-python services/api/benchmark.py
 ```
 
 ---
 
 ## License
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+Licensed under the Apache 2.0 License. See [LICENSE](LICENSE) for details.

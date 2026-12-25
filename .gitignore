@@ -1,8 +1,11 @@
 # Environment variables
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.env
+
+# Local runtime config (keep example template)
+inferenceos.yaml
 
 # Python
 __pycache__/
@@ -33,6 +36,8 @@ htmlcov/
 *.sqlite
 *.sqlite3
 *.db
+*.db-wal
+*.db-shm
 
 # Node / Next.js
 node_modules/

@@ -35,32 +35,35 @@ async def health_check():
 
 @api_router.get("/ready")
 async def readiness_check():
-    """Readiness probe checking database connectivity and Redis availability."""
-    from app.services.db import engine
+    """Readiness probe checking SQLite WAL / PostgreSQL connectivity (Redis optional)."""
+    from app.services.db import engine, get_journal_mode
     from app.services.cache import cache_service
     from sqlalchemy import text
 
     db_ready = False
     redis_ready = False
+    journal_mode = "unknown"
 
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
         db_ready = True
-    except Exception as e:
+        journal_mode = await get_journal_mode()
+    except Exception:
         db_ready = False
 
-    try:
-        redis = await cache_service.get_redis()
-        redis_ready = bool(redis is not None)
-    except Exception:
-        redis_ready = False
+    if settings.REDIS_URL.strip():
+        try:
+            redis = await cache_service.get_redis()
+            redis_ready = bool(redis is not None)
+        except Exception:
+            redis_ready = False
 
-    status_code = 200 if db_ready else 503
     return {
         "status": "ready" if db_ready else "not_ready",
         "database": "connected" if db_ready else "disconnected",
-        "redis": "connected" if redis_ready else "memory_fallback",
+        "journal_mode": journal_mode,
+        "redis": "connected" if redis_ready else "disabled_memory_fallback",
         "mock_mode": settings.MOCK_MODE,
     }
 

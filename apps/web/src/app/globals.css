@@ -3,52 +3,102 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --bg-main: #F8FAFC;
-    --bg-surface: #FFFFFF;
-    --text-primary: #1E293B;
-    --text-secondary: #64748B;
-    --border-subtle: #E2E8F0;
-    --accent: #2563EB;
-    --accent-light: #EFF6FF;
-  }
-
+  :root,
   .dark {
-    --bg-main: #0B0F17;
-    --bg-surface: #111827;
-    --text-primary: #F1F5F9;
-    --text-secondary: #94A3B8;
-    --border-subtle: #1E293B;
-    --accent: #3B82F6;
-    --accent-light: #1E293B;
+    /* Strict InferenceOS v0.1.0 Dark Green / Olive / Black palette */
+    --bg-canvas: #060807;
+    --bg-surface: #0D120E;
+    --bg-elevated: #141C16;
+    --border-subtle: #1E2A21;
+    --border-strong: #2E3E31;
+    --green-dark: #143322;
+    --green-primary: #1F5436;
+    --green-hover: #296B46;
+    --olive-muted: #4E5A36;
+    --olive-accent: #849456;
+    --olive-bright: #A3B372;
+    --text-primary: #EDF1ED;
+    --text-secondary: #9CA89E;
+    --text-muted: #637065;
+    --status-pass: #4E9A68;
+    --status-fail: #B85C4F;
+
+    /* Compatibility aliases for preserved /chat components */
+    --bg-main: #060807;
+    --accent: #1F5436;
+    --accent-light: #143322;
   }
 }
 
-body {
-  background-color: var(--bg-main);
+html {
+  background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  scroll-behavior: smooth;
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   min-height: 100dvh;
   margin: 0;
   padding: 0;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 
-/* Custom scrollbars */
+code,
+pre,
+.font-mono {
+  font-family: "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@keyframes routeFlow {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.route-flow-line {
+  stroke-dasharray: 6 12;
+  animation: routeFlow 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-flow-line {
+    animation: none;
+    stroke-dasharray: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Minimal dark scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: #060807;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.4);
-  border-radius: 9999px;
+  background: #2E3E31;
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.6);
+  background: #4E5A36;
 }

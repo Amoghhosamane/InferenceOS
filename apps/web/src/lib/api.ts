@@ -1,7 +1,31 @@
-import { ModelMetadata, Conversation, ChatMessage, MetricsSummary, StreamChunk } from "./types";
+import { ModelMetadata, Conversation, ChatMessage, MetricsSummary, StreamChunk, RouteTrace, HardwareStatus, LiveTelemetry, AnalyticsSummary } from "./types";
 import { createParser, EventSourceMessage } from "eventsource-parser";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8787";
+
+export async function fetchLiveTelemetry(): Promise<LiveTelemetry> {
+  const res = await fetch(`${API_BASE}/telemetry/live`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Telemetry unavailable");
+  return res.json();
+}
+
+export async function fetchAnalyticsSummary(hours = 24): Promise<AnalyticsSummary> {
+  const res = await fetch(`${API_BASE}/analytics/summary?hours=${hours}`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Analytics unavailable");
+  return res.json();
+}
+
+export async function fetchTraces(limit = 20): Promise<{ traces: RouteTrace[]; count: number }> {
+  const res = await fetch(`${API_BASE}/api/v1/traces?limit=${limit}`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Failed to load traces");
+  return res.json();
+}
+
+export async function fetchHardware(): Promise<HardwareStatus> {
+  const res = await fetch(`${API_BASE}/api/v1/hardware`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Hardware telemetry unavailable");
+  return res.json();
+}
 
 export async function fetchHealth() {
   const res = await fetch(`${API_BASE}/api/v1/health`);
