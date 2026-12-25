@@ -336,6 +336,116 @@ function DiagnosisPanel({
   );
 }
 
+function buildDemoSnapshot(tick: number): {
+  telemetry: LiveTelemetry;
+  analytics: AnalyticsSummary;
+  traces: RouteTrace[];
+} {
+  const wave = Math.sin(tick * 0.7);
+  const vramUsed = Math.round(2150 + wave * 480 + ((tick % 3) * 110));
+  const vramTotal = 6144;
+  const vramFree = vramTotal - vramUsed;
+  const freeSlots = tick % 4 === 0 ? 1 : tick % 3 === 0 ? 2 : 3;
+  const localReqs = 42 + tick;
+  const cloudReqs = 12 + Math.floor(tick / 3);
+  const totalReqs = localReqs + cloudReqs;
+  const localPct = Number(((localReqs / totalReqs) * 100).toFixed(1));
+  const foAttempts = 5 + Math.floor(tick / 6);
+  const foSurvived = foAttempts;
+  const medTtft = Math.round(148 + wave * 28);
+  const now = Date.now() / 1000;
+
+  return {
+    telemetry: {
+      vram_free_mb: vramFree,
+      vram_total_mb: vramTotal,
+      nvml_available: true,
+      gpu_source: "simulated_demo",
+      ac_power: true,
+      llama_healthy: true,
+      llama_free_slots: freeSlots,
+      llama_total_slots: 4,
+      reserved_vram_mb: freeSlots < 4 ? (4 - freeSlots) * 512 : 0,
+      updated_at: now,
+    },
+    analytics: {
+      hours: 24,
+      total_requests: totalReqs,
+      local_requests: localReqs,
+      cloud_requests: cloudReqs,
+      local_pct: localPct,
+      failover_attempts: foAttempts,
+      failover_survived: foSurvived,
+      failover_survival_pct: 100.0,
+      median_ttft_ms: medTtft,
+      total_errors: 2,
+      guard_rejections: {
+        VRAM_LOW: 6 + Math.floor(tick / 5),
+        SLOTS_BUSY: 4 + Math.floor(tick / 7),
+        ON_BATTERY: 2,
+      },
+      backend_latency: [
+        {
+          selected_backend: "local/llama-server",
+          selected_model: "local/llama",
+          count: localReqs,
+          p50_ttft_ms: Math.round(135 + wave * 18),
+          p95_ttft_ms: Math.round(410 + wave * 42),
+          p50_tpot_ms: Math.round(18 + wave * 3),
+        },
+        {
+          selected_backend: "cloud/groq",
+          selected_model: "openai/gpt-oss-20b",
+          count: cloudReqs,
+          p50_ttft_ms: Math.round(285 + wave * 24),
+          p95_ttft_ms: Math.round(620 + wave * 50),
+          p50_tpot_ms: Math.round(9 + wave * 2),
+        },
+      ],
+      error_breakdown: [{ selected_backend: "cloud/groq", error_code: "http_429", count: 2 }],
+    },
+    traces: [
+      {
+        trace_id: "sample-482",
+        created_at: now - 4,
+        requested_model: "auto",
+        selected_backend: "local/llama-server",
+        selected_model: "local/llama",
+        model_name: "local/llama",
+        decision_reason: "local healthy, VRAM fits (simulated)",
+        rejections: [],
+        request_status: "success",
+        vram_free_mb: vramFree,
+        ac_power: true,
+        ttft_ms: medTtft,
+        tpot_ms: 18,
+        fallback_count: 0,
+        status: "ok",
+        error_code: null,
+      },
+      {
+        trace_id: "sample-481",
+        created_at: now - 22,
+        requested_model: "auto",
+        selected_backend: "cloud/groq",
+        fallback_backend: "cloud/groq",
+        selected_model: "openai/gpt-oss-20b",
+        model_name: "openai/gpt-oss-20b",
+        decision_reason: "eligible cloud (groq); skipped=local-llama:insufficient_vram",
+        rejections: [{ backend: "local-llama", model: "local/llama", code: "insufficient_vram", reason: "simulated" }],
+        request_status: "success",
+        vram_free_mb: 1820,
+        ac_power: true,
+        ttft_ms: 294,
+        tpot_ms: 9,
+        fallback_count: 1,
+        status: "ok",
+        error_code: null,
+      },
+    ],
+  };
+}
+
 export default function HomePage() {
   const [osTab, setOsTab] = useState<OsTab>("windows");
   const [ideTab, setIdeTab] = useState<IdeTab>("cline");
@@ -344,6 +454,7 @@ export default function HomePage() {
   const [telemetry, setTelemetry] = useState<LiveTelemetry | null>(null);
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [gatewayState, setGatewayState] = useState<"loading" | "online" | "offline">("loading");
+  const [demoTick, setDemoTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
   const [traceExplanations, setTraceExplanations] = useState<Record<string, TraceExplanation>>({});
@@ -403,6 +514,17 @@ export default function HomePage() {
     return () => clearInterval(id);
   }, [loadLiveState]);
 
+  useEffect(() => {
+    if (gatewayState !== "offline") return;
+    const t = setInterval(() => setDemoTick((n) => n + 1), 2500);
+    return () => clearInterval(t);
+  }, [gatewayState]);
+
+  const demoData = gatewayState === "offline" ? buildDemoSnapshot(demoTick) : null;
+  const viewTelemetry = gatewayState === "online" ? telemetry : demoData?.telemetry ?? null;
+  const viewAnalytics = gatewayState === "online" ? analytics : demoData?.analytics ?? null;
+  const viewTraces = gatewayState === "online" ? traces : demoData?.traces ?? [];
+
   const copyText = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -423,28 +545,15 @@ export default function HomePage() {
             <img src="/inferenceos-logo.png" alt="InferenceOS logo" className="h-9 w-9 object-contain" />
             <span className="text-sm font-semibold tracking-tight text-[#EDF1ED]">InferenceOS</span>
             <span className="font-mono text-xs text-[#637065]">v0.1.0</span>
-            <span
-              className="hidden items-center gap-1.5 border border-[#1E2A21] bg-[#0D120E] px-2 py-0.5 font-mono text-[10px] lg:inline-flex"
-              title="Local gateway status at http://127.0.0.1:8787"
-            >
+            {gatewayState === "online" && (
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  gatewayState === "online"
-                    ? "bg-[#4E9A68]"
-                    : gatewayState === "offline"
-                    ? "bg-[#B85C4F]"
-                    : "bg-[#637065]"
-                }`}
-                aria-hidden="true"
-              />
-              <span className={gatewayState === "online" ? "text-[#4E9A68]" : "text-[#9CA89E]"}>
-                {gatewayState === "online"
-                  ? "GATEWAY LIVE (127.0.0.1:8787)"
-                  : gatewayState === "offline"
-                  ? "GATEWAY OFFLINE"
-                  : "CHECKING"}
+                className="hidden items-center gap-1.5 border border-[#1E2A21] bg-[#0D120E] px-2 py-0.5 font-mono text-[10px] lg:inline-flex"
+                title="Local gateway connected at http://127.0.0.1:8787"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#4E9A68]" aria-hidden="true" />
+                <span className="text-[#4E9A68]">GATEWAY LIVE</span>
               </span>
-            </span>
+            )}
           </div>
           <nav className="flex items-center gap-4 text-xs text-[#9CA89E] sm:gap-5">
             <a href="#pillars" className="hidden transition hover:text-[#A3B372] md:inline">
@@ -793,39 +902,44 @@ export default function HomePage() {
             </button>
           </div>
 
-          {/* Live Hardware Strip (polls /telemetry/live every 5s) */}
+          {/* Live Hardware Strip (real /telemetry/live when online; clearly labeled simulated preview offline) */}
           {gatewayState === "offline" && (
-            <div className="mt-6 border border-[#B85C4F]/50 bg-[#0D120E] px-4 py-3 font-mono text-xs text-[#B85C4F]">
-              Gateway offline at http://127.0.0.1:8787 — start it with{" "}
-              <span className="text-[#EDF1ED]">inferenceos up</span> to enable live telemetry.
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border border-[#4E5A36] bg-[#0D120E] px-4 py-2.5 font-mono text-xs">
+              <span className="inline-flex items-center gap-2 text-[#A3B372]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#849456]" aria-hidden="true" />
+                SIMULATED DEMO PREVIEW — example numbers animating live (not live telemetry)
+              </span>
+              <span className="text-[11px] text-[#637065]">
+                Run <span className="text-[#EDF1ED]">inferenceos up</span> locally for real hardware metrics
+              </span>
             </div>
           )}
 
           <div className="mt-6 grid grid-cols-1 gap-px border border-[#1E2A21] bg-[#1E2A21] sm:grid-cols-3">
             <div className="bg-[#0D120E] px-4 py-3">
               <div className="flex items-center justify-between font-mono text-[11px] text-[#637065]">
-                <span>VRAM FREE / TOTAL</span>
-                {telemetry && telemetry.reserved_vram_mb > 0 && (
+                <span>{gatewayState === "offline" ? "VRAM FREE / TOTAL (DEMO)" : "VRAM FREE / TOTAL"}</span>
+                {viewTelemetry && viewTelemetry.reserved_vram_mb > 0 && (
                   <span className="text-[#A3B372]">
-                    {Math.round(telemetry.reserved_vram_mb)} MB leased
+                    {Math.round(viewTelemetry.reserved_vram_mb)} MB leased
                   </span>
                 )}
               </div>
-              {telemetry?.nvml_available && telemetry.vram_total_mb ? (
+              {viewTelemetry?.nvml_available && viewTelemetry.vram_total_mb ? (
                 <>
                   <div className="mt-1 font-mono text-sm text-[#EDF1ED]">
-                    {Math.round(telemetry.vram_free_mb ?? 0)} / {Math.round(telemetry.vram_total_mb)} MB
+                    {Math.round(viewTelemetry.vram_free_mb ?? 0)} / {Math.round(viewTelemetry.vram_total_mb)} MB
                   </div>
                   <div className="mt-2 h-1.5 w-full overflow-hidden bg-[#141C16]">
                     <div
-                      className="h-full bg-[#4E9A68] transition-all"
+                      className="h-full bg-[#4E9A68] transition-all duration-700"
                       style={{
                         width: `${Math.min(
                           100,
                           Math.max(
                             0,
-                            ((telemetry.vram_total_mb - (telemetry.vram_free_mb ?? 0)) /
-                              telemetry.vram_total_mb) *
+                            ((viewTelemetry.vram_total_mb - (viewTelemetry.vram_free_mb ?? 0)) /
+                              viewTelemetry.vram_total_mb) *
                               100
                           )
                         )}%`,
@@ -843,9 +957,9 @@ export default function HomePage() {
             <div className="bg-[#0D120E] px-4 py-3">
               <div className="font-mono text-[11px] text-[#637065]">POWER STATE</div>
               <div className="mt-1 font-mono text-sm text-[#EDF1ED]">
-                {telemetry?.ac_power === true ? (
+                {viewTelemetry?.ac_power === true ? (
                   <span className="text-[#4E9A68]">AC Power</span>
-                ) : telemetry?.ac_power === false ? (
+                ) : viewTelemetry?.ac_power === false ? (
                   <span className="text-[#A3B372]">Battery</span>
                 ) : (
                   <span className="text-[#9CA89E]">AC / Desktop</span>
@@ -856,9 +970,10 @@ export default function HomePage() {
             <div className="bg-[#0D120E] px-4 py-3">
               <div className="font-mono text-[11px] text-[#637065]">LOCAL RUNTIME (LLAMA-SERVER)</div>
               <div className="mt-1 font-mono text-sm text-[#EDF1ED]">
-                {telemetry?.llama_healthy ? (
+                {viewTelemetry?.llama_healthy ? (
                   <span className="text-[#4E9A68]">
-                    Online · {telemetry.llama_free_slots ?? "?"} / {telemetry.llama_total_slots ?? "?"} slots free
+                    {gatewayState === "offline" ? "Demo · " : "Online · "}
+                    {viewTelemetry.llama_free_slots ?? "?"} / {viewTelemetry.llama_total_slots ?? "?"} slots free
                   </span>
                 ) : (
                   <span className="text-[#9CA89E]">Offline / Standby</span>
@@ -867,44 +982,46 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* 4 KPI Summary Cards (from /analytics/summary?hours=24) */}
+          {/* 4 KPI Summary Cards */}
           <div className="mt-4 grid grid-cols-2 gap-px border border-[#1E2A21] bg-[#1E2A21] lg:grid-cols-4">
             <div className="bg-[#0D120E] px-4 py-3">
               <div className="font-mono text-[11px] text-[#637065]">LOCAL ROUTING %</div>
               <div className="mt-1 font-mono text-xl font-medium text-[#4E9A68]">
-                {analytics ? `${analytics.local_pct.toFixed(1)}%` : "0.0%"}
+                {viewAnalytics ? `${viewAnalytics.local_pct.toFixed(1)}%` : "0.0%"}
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-[#637065]">
-                {analytics ? `${analytics.local_requests} / ${analytics.total_requests} req` : "0 / 0 req"}
+                {viewAnalytics ? `${viewAnalytics.local_requests} / ${viewAnalytics.total_requests} req` : "0 / 0 req"}
               </div>
             </div>
 
             <div className="bg-[#0D120E] px-4 py-3">
               <div className="font-mono text-[11px] text-[#637065]">FAILOVER SURVIVAL</div>
               <div className="mt-1 font-mono text-xl font-medium text-[#A3B372]">
-                {analytics ? `${analytics.failover_survival_pct.toFixed(1)}%` : "0.0%"}
+                {viewAnalytics ? `${viewAnalytics.failover_survival_pct.toFixed(1)}%` : "0.0%"}
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-[#637065]">
-                {analytics ? `${analytics.failover_survived} / ${analytics.failover_attempts} survived` : "0 / 0 survived"}
+                {viewAnalytics ? `${viewAnalytics.failover_survived} / ${viewAnalytics.failover_attempts} survived` : "0 / 0 survived"}
               </div>
             </div>
 
             <div className="bg-[#0D120E] px-4 py-3">
               <div className="font-mono text-[11px] text-[#637065]">MEDIAN TTFT</div>
               <div className="mt-1 font-mono text-xl font-medium text-[#EDF1ED]">
-                {analytics?.median_ttft_ms != null ? `${analytics.median_ttft_ms.toFixed(0)} ms` : "—"}
+                {viewAnalytics?.median_ttft_ms != null ? `${viewAnalytics.median_ttft_ms.toFixed(0)} ms` : "—"}
               </div>
-              <div className="mt-0.5 font-mono text-[11px] text-[#637065]">trailing 24h</div>
+              <div className="mt-0.5 font-mono text-[11px] text-[#637065]">
+                {gatewayState === "offline" ? "simulated sample" : "trailing 24h"}
+              </div>
             </div>
 
             <div className="bg-[#0D120E] px-4 py-3">
               <div className="font-mono text-[11px] text-[#637065]">24H ERRORS</div>
               <div
                 className={`mt-1 font-mono text-xl font-medium ${
-                  (analytics?.total_errors ?? 0) > 0 ? "text-[#B85C4F]" : "text-[#EDF1ED]"
+                  (viewAnalytics?.total_errors ?? 0) > 0 ? "text-[#B85C4F]" : "text-[#EDF1ED]"
                 }`}
               >
-                {analytics?.total_errors ?? 0}
+                {viewAnalytics?.total_errors ?? 0}
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-[#637065]">429 / 503 / stream errors</div>
             </div>
@@ -917,9 +1034,9 @@ export default function HomePage() {
                 Why Requests Spilled to Cloud
               </div>
               <div className="space-y-3 p-4">
-                {analytics && Object.keys(analytics.guard_rejections).length > 0 ? (
+                {viewAnalytics && Object.keys(viewAnalytics.guard_rejections).length > 0 ? (
                   (() => {
-                    const entries = Object.entries(analytics.guard_rejections);
+                    const entries = Object.entries(viewAnalytics.guard_rejections);
                     const maxCount = Math.max(...entries.map(([, c]) => c), 1);
                     return entries.map(([code, count]) => (
                       <div key={code}>
@@ -929,7 +1046,7 @@ export default function HomePage() {
                         </div>
                         <div className="mt-1 h-1.5 w-full bg-[#141C16]">
                           <div
-                            className="h-full bg-[#849456]"
+                            className="h-full bg-[#849456] transition-all duration-700"
                             style={{ width: `${Math.round((count / maxCount) * 100)}%` }}
                           />
                         </div>
@@ -946,7 +1063,7 @@ export default function HomePage() {
               <div className="border-b border-[#1E2A21] bg-[#141C16] px-4 py-2.5 font-mono text-xs text-[#EDF1ED]">
                 Backend Latency Comparison
               </div>
-              {analytics && analytics.backend_latency.length > 0 ? (
+              {viewAnalytics && viewAnalytics.backend_latency.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left font-mono text-xs">
                     <thead>
@@ -959,7 +1076,7 @@ export default function HomePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#1E2A21]">
-                      {analytics.backend_latency.map((row) => (
+                      {viewAnalytics.backend_latency.map((row) => (
                         <tr key={`${row.selected_backend}:${row.selected_model}`}>
                           <td className="px-4 py-2 text-[#A3B372]">
                             {row.selected_backend}:{row.selected_model}
@@ -993,89 +1110,91 @@ export default function HomePage() {
                 Recent Routing Traces (/api/v1/traces)
               </span>
               <span className="font-mono text-[11px] text-[#637065]">
-                {gatewayState === "online" ? `${traces.length} recorded` : "gateway unreachable"}
+                {gatewayState === "online" ? `${traces.length} recorded` : "simulated preview"}
               </span>
             </div>
 
-            {gatewayState === "offline" || traces.length === 0 ? (
+            {viewTraces.length === 0 ? (
+              <div className="p-6 font-mono text-xs text-[#9CA89E]">
+                No local traces yet — run inferenceos up or pytest to inspect live routing decisions.
+              </div>
+            ) : (
               <div>
-                <div className="p-6 font-mono text-xs text-[#9CA89E]">
-                  No local traces yet — run inferenceos up or pytest to inspect live routing decisions.
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[680px] border-collapse text-left font-mono text-xs">
+                    <thead>
+                      <tr className="border-b border-[#1E2A21] text-[11px] text-[#637065]">
+                        <th className="px-4 py-2 font-normal">Trace ID</th>
+                        <th className="px-4 py-2 font-normal">Selected</th>
+                        <th className="px-4 py-2 font-normal">Reason</th>
+                        <th className="px-4 py-2 font-normal">VRAM Free</th>
+                        <th className="px-4 py-2 font-normal">TTFT</th>
+                        <th className="px-4 py-2 font-normal">Fallbacks</th>
+                        <th className="px-4 py-2 font-normal">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1E2A21]">
+                      {viewTraces.map((t) => {
+                        const isOpen = expandedTraceId === t.trace_id;
+                        return (
+                          <React.Fragment key={t.trace_id}>
+                            <tr
+                              onClick={() => (gatewayState === "online" ? toggleTraceExplain(t.trace_id) : undefined)}
+                              className={gatewayState === "online" ? "cursor-pointer hover:bg-[#141C16]" : "hover:bg-[#141C16]"}
+                              title="Click to expand Performance Autopilot diagnosis"
+                            >
+                              <td className="px-4 py-2.5 text-[#9CA89E]">
+                                {gatewayState === "online" && (
+                                  <span className="mr-1.5 text-[#849456]">{isOpen ? "▾" : "▸"}</span>
+                                )}
+                                {t.trace_id.slice(0, 10)}
+                              </td>
+                              <td className="px-4 py-2.5 text-[#A3B372]">
+                                {t.selected_backend}:{t.selected_model}
+                              </td>
+                              <td className="max-w-xs truncate px-4 py-2.5 text-[#9CA89E]" title={t.decision_reason}>
+                                {t.decision_reason}
+                              </td>
+                              <td className="px-4 py-2.5 text-[#EDF1ED]">
+                                {t.vram_free_mb != null ? `${Math.round(t.vram_free_mb)} MB` : "—"}
+                              </td>
+                              <td className="px-4 py-2.5 text-[#EDF1ED]">
+                                {t.ttft_ms != null ? `${t.ttft_ms.toFixed(0)} ms` : "—"}
+                              </td>
+                              <td className="px-4 py-2.5 text-[#EDF1ED]">{t.fallback_count}</td>
+                              <td className="px-4 py-2.5">
+                                <span className={t.status === "ok" ? "text-[#4E9A68]" : "text-[#B85C4F]"}>
+                                  {t.request_status || t.status}
+                                  {t.error_code ? ` (${t.error_code})` : ""}
+                                </span>
+                              </td>
+                            </tr>
+                            {isOpen && gatewayState === "online" && (
+                              <tr>
+                                <td colSpan={7} className="p-0">
+                                  {explainLoadingId === t.trace_id ? (
+                                    <div className="border-t border-[#1E2A21] bg-[#060807] p-4 font-mono text-xs text-[#9CA89E]">
+                                      Running explain_trace()...
+                                    </div>
+                                  ) : traceExplanations[t.trace_id] ? (
+                                    <DiagnosisPanel diagnosis={traceExplanations[t.trace_id]} />
+                                  ) : (
+                                    <div className="border-t border-[#1E2A21] bg-[#060807] p-4 font-mono text-xs text-[#B85C4F]">
+                                      Unable to load trace diagnosis.
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
                 {gatewayState === "offline" && (
                   <DiagnosisPanel diagnosis={SAMPLE_DIAGNOSIS} isSample />
                 )}
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] border-collapse text-left font-mono text-xs">
-                  <thead>
-                    <tr className="border-b border-[#1E2A21] text-[11px] text-[#637065]">
-                      <th className="px-4 py-2 font-normal">Trace ID</th>
-                      <th className="px-4 py-2 font-normal">Selected</th>
-                      <th className="px-4 py-2 font-normal">Reason</th>
-                      <th className="px-4 py-2 font-normal">VRAM Free</th>
-                      <th className="px-4 py-2 font-normal">TTFT</th>
-                      <th className="px-4 py-2 font-normal">Fallbacks</th>
-                      <th className="px-4 py-2 font-normal">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#1E2A21]">
-                    {traces.map((t) => {
-                      const isOpen = expandedTraceId === t.trace_id;
-                      return (
-                        <React.Fragment key={t.trace_id}>
-                          <tr
-                            onClick={() => toggleTraceExplain(t.trace_id)}
-                            className="cursor-pointer hover:bg-[#141C16]"
-                            title="Click to expand Performance Autopilot diagnosis"
-                          >
-                            <td className="px-4 py-2.5 text-[#9CA89E]">
-                              <span className="mr-1.5 text-[#849456]">{isOpen ? "▾" : "▸"}</span>
-                              {t.trace_id.slice(0, 8)}
-                            </td>
-                            <td className="px-4 py-2.5 text-[#A3B372]">
-                              {t.selected_backend}:{t.selected_model}
-                            </td>
-                            <td className="max-w-xs truncate px-4 py-2.5 text-[#9CA89E]" title={t.decision_reason}>
-                              {t.decision_reason}
-                            </td>
-                            <td className="px-4 py-2.5 text-[#EDF1ED]">
-                              {t.vram_free_mb != null ? `${Math.round(t.vram_free_mb)} MB` : "—"}
-                            </td>
-                            <td className="px-4 py-2.5 text-[#EDF1ED]">
-                              {t.ttft_ms != null ? `${t.ttft_ms.toFixed(0)} ms` : "—"}
-                            </td>
-                            <td className="px-4 py-2.5 text-[#EDF1ED]">{t.fallback_count}</td>
-                            <td className="px-4 py-2.5">
-                              <span className={t.status === "ok" ? "text-[#4E9A68]" : "text-[#B85C4F]"}>
-                                {t.request_status || t.status}
-                                {t.error_code ? ` (${t.error_code})` : ""}
-                              </span>
-                            </td>
-                          </tr>
-                          {isOpen && (
-                            <tr>
-                              <td colSpan={7} className="p-0">
-                                {explainLoadingId === t.trace_id ? (
-                                  <div className="border-t border-[#1E2A21] bg-[#060807] p-4 font-mono text-xs text-[#9CA89E]">
-                                    Running explain_trace()...
-                                  </div>
-                                ) : traceExplanations[t.trace_id] ? (
-                                  <DiagnosisPanel diagnosis={traceExplanations[t.trace_id]} />
-                                ) : (
-                                  <div className="border-t border-[#1E2A21] bg-[#060807] p-4 font-mono text-xs text-[#B85C4F]">
-                                    Unable to load trace diagnosis.
-                                  </div>
-                                )}
-                              </td>
-                            </tr>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
               </div>
             )}
           </div>
