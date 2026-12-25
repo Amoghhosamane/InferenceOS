@@ -210,7 +210,8 @@ export default function HomePage() {
       <header className="sticky top-0 z-30 border-b border-[#1E2A21] bg-[#060807]/95 backdrop-blur-sm">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-2.5">
-            <span className="inline-block h-2 w-2 rounded-sm bg-[#4E9A68]" aria-hidden="true" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/inferenceos-logo.png" alt="InferenceOS logo" className="h-9 w-9 object-contain" />
             <span className="text-sm font-semibold tracking-tight text-[#EDF1ED]">InferenceOS</span>
             <span className="font-mono text-xs text-[#637065]">v0.1.0</span>
           </div>

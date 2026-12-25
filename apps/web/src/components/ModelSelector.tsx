@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { ModelMetadata } from "@/lib/types";
-import { ChevronDown, Sparkles, Check, Search } from "lucide-react";
+import { ChevronDown, Check, Search } from "lucide-react";
 
 interface ModelSelectorProps {
   models: ModelMetadata[];
@@ -54,7 +54,6 @@ export function ModelSelector({
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-main)] text-xs font-medium text-[var(--text-primary)] transition shadow-xs disabled:opacity-50"
       >
-        <Sparkles size={14} className="text-blue-500" />
         <span className="max-w-[150px] sm:max-w-[220px] truncate">
           {current ? current.name : "Select AI Model"}
         </span>

@@ -50,7 +50,8 @@ export function Sidebar({
       <div className="p-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
         {!isCollapsed && (
           <div className="flex items-center space-x-2 px-1">
-            <div className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/inferenceos-logo.png" alt="InferenceOS logo" className="h-7 w-7 object-contain" />
             <span className="font-semibold text-sm tracking-tight text-[var(--text-primary)]">
               InferenceOS
             </span>
